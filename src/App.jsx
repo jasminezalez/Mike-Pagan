@@ -9,8 +9,8 @@ import '@fontsource-variable/inter';
 import 'leaflet/dist/leaflet.css';
 import { theme, C } from './theme';
 
-const LAND = import.meta.env.VITE_DATASET === 'land';
-const PROP_LABEL = LAND ? 'Land parcels' : 'Investor properties';
+const LAND = false;
+const PROP_LABEL = 'Investor properties';
 const usd = v => v == null ? '—' : v.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 const fmtDate = d => d ? new Date(`${d}T12:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—';
 const fmtPhone = n => { const d = String(n).replace(/\D/g, '').slice(-10); return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : n; };
@@ -56,7 +56,7 @@ const PageHead = ({ title, sub }) => (
 
 const PropertyList = ({ anyPhones }) => (
   <Box>
-    <PageHead title={PROP_LABEL} sub="LA County assessor records within 30 miles of Downey, with owner phone numbers where found." />
+    <PageHead title={PROP_LABEL} sub="Apartment and industrial buildings within 30 miles of Downey (LA County assessor records). Not distressed: no phone lookups run here." />
     <List filters={propFilters} perPage={25} sort={{ field: 'miles', order: 'ASC' }} actions={<Toolbar />} title={PROP_LABEL}
       filterDefaultValues={anyPhones ? { hasPhone: true } : {}}>
       <Datagrid rowClick="show" bulkActionButtons={false}>
@@ -90,6 +90,33 @@ const ForeclosureList = ({ anyPhones }) => (
     </List>
   </Box>
 );
+const landFilters = [
+  <TextInput key="q" source="q" label="Search address, city, parcel" alwaysOn sx={{ minWidth: 300 }} />,
+  <BooleanInput key="p" source="hasPhone" label="Has phone number" alwaysOn />,
+  <BooleanInput key="s" source="powerToSell" label="Defaulted 5+ years" />,
+  <NumberInput key="m" source="miles_lte" label="Max miles from Downey" />,
+  <TextInput key="z" source="zip" label="ZIP" />,
+];
+const LandList = ({ anyPhones }) => (
+  <Box>
+    <PageHead title="Distressed land" sub="Vacant LA County parcels with property taxes in default, from County Assessor records. Plain vacant land is excluded." />
+    <List filters={landFilters} perPage={25} sort={{ field: 'taxDefaultYear', order: 'ASC' }} actions={<Toolbar />} title="Distressed land"
+      filterDefaultValues={anyPhones ? { hasPhone: true } : {}}
+      empty={<EmptyState text="No distressed land loaded yet." />}>
+      <Datagrid rowClick="show" bulkActionButtons={false}>
+        <FunctionField label="Parcel" sortBy="street" render={r => <Box sx={{ minWidth: 200 }}><Typography variant="body2" fontWeight={600}>{r.street || r.apn}</Typography>
+          <Typography variant="caption" color={C.sub}>{[r.city, r.zip].filter(Boolean).join(' ') || `APN ${r.apn}`}{r.miles != null && ` · ${r.miles} mi`}</Typography></Box>} />
+        <FunctionField label="Distress" sortBy="taxDefaultYear" render={r => <Stack spacing={0.5} sx={{ alignItems: 'flex-start' }}>
+          <Chip size="small" label={`Taxes unpaid since ${r.taxDefaultYear}`} sx={r.powerToSell ? { color: C.red, bgcolor: C.redSoft } : { color: C.amber, bgcolor: C.amberSoft }} />
+          {r.powerToSell && <Typography variant="caption" color={C.red}>5+ years: county can sell it</Typography>}</Stack>} />
+        <FunctionField label="Lot" sortBy="lotSqft" render={r => r.lotSqft ? `${r.lotSqft.toLocaleString()} sq ft` : '—'} />
+        <FunctionField label="Land value" sortBy="landValue" render={r => usd(r.landValue)} />
+        <TextField source="owner" emptyText="—" />
+        <FunctionField label="Contact" render={r => <CallButton r={r} />} />
+      </Datagrid>
+    </List>
+  </Box>
+);
 const EmptyState = ({ text }) => (
   <Card sx={{ p: 6, textAlign: 'center', mt: 2 }}><Typography variant="h6" gutterBottom>Nothing here yet</Typography>
     <Typography variant="body2" color={C.sub}>{text}</Typography></Card>
@@ -116,6 +143,8 @@ const Detail = () => {
               <Grid size={{ xs: 6, sm: 4 }}><Field label="Auction date">{fmtDate(r.saleDate)}</Field></Grid>
               <Grid size={{ xs: 6, sm: 4 }}><Field label="Unpaid balance">{usd(r.unpaidBalance)}</Field></Grid>
               <Grid size={{ xs: 6, sm: 4 }}><Field label="Trustee">{r.trustee || '—'}</Field></Grid></>}
+            {r.distressed && <Grid size={{ xs: 12 }}><Field label="Distress">{r.distress}{r.powerToSell ? ' · 5+ years in default, eligible for county tax sale' : ''}</Field></Grid>}
+            {r.lotSqft && <Grid size={{ xs: 6, sm: 4 }}><Field label="Lot size">{r.lotSqft.toLocaleString()} sq ft ({r.acres} ac)</Field></Grid>}
             <Grid size={{ xs: 6, sm: 4 }}><Field label="Use">{r.use || r.type}</Field></Grid>
             <Grid size={{ xs: 6, sm: 4 }}><Field label="Units">{r.units ?? '—'}</Field></Grid>
             <Grid size={{ xs: 6, sm: 4 }}><Field label="Building sq ft">{r.sqft?.toLocaleString() ?? '—'}</Field></Grid>
@@ -159,10 +188,11 @@ const Kpi = ({ label, value, sub, color = C.ink }) => (
     <Typography variant="caption" color={C.mute}>{sub}</Typography>
   </CardContent></Card>
 );
-const Dashboard = ({ props, fcs }) => {
+const Dashboard = ({ props, fcs, land }) => {
   const createPath = useCreatePath();
-  const all = useMemo(() => [...fcs, ...props], [props, fcs]);
-  const phones = all.filter(r => r.hasPhone).length;
+  const all = useMemo(() => [...fcs, ...land, ...props], [props, fcs, land]);
+  const leads = [...fcs, ...land];
+  const phones = leads.filter(r => r.hasPhone).length;
   const soon = fcs.filter(r => r.daysToSale >= 0 && r.daysToSale <= 14).length;
   const upcoming = fcs.filter(r => r.daysToSale >= 0).sort((a, b) => a.saleDate.localeCompare(b.saleDate)).slice(0, 6);
   return (
@@ -173,8 +203,8 @@ const Dashboard = ({ props, fcs }) => {
       <Grid container spacing={2} sx={{ mb: 3 }}>
         <Grid size={{ xs: 6, md: 3 }}><Kpi label="Foreclosures" value={fcs.length} sub={`${fcs.filter(r => r.daysToSale >= 0).length} upcoming · ${fcs.filter(r => r.daysToSale < 0).length} passed, not sold`} color={C.red} /></Grid>
         <Grid size={{ xs: 6, md: 3 }}><Kpi label="Auctions in 14 days" value={soon} sub="Act on these first" color={C.amber} /></Grid>
-        <Grid size={{ xs: 6, md: 3 }}><Kpi label={PROP_LABEL} value={props.length.toLocaleString()} sub="Assessor records" /></Grid>
-        <Grid size={{ xs: 6, md: 3 }}><Kpi label="With a phone number" value={phones.toLocaleString()} sub="Ready to call" color={C.green} /></Grid>
+        <Grid size={{ xs: 6, md: 3 }}><Kpi label="Distressed land" value={land.length.toLocaleString()} sub="Vacant, taxes in default" color={C.green} /></Grid>
+        <Grid size={{ xs: 6, md: 3 }}><Kpi label="Leads with a phone" value={phones.toLocaleString()} sub="Foreclosures + distressed land" color={C.brand} /></Grid>
       </Grid>
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, lg: 8 }}>
@@ -207,7 +237,7 @@ const Dashboard = ({ props, fcs }) => {
                   <CircleMarker key={r.type + r.id} center={[r.lat, r.lon]} radius={fc ? 7 : 4}
                     pathOptions={{ color: '#fff', weight: 1, fillColor: (TYPE[r.type] || [C.sub])[0], fillOpacity: 0.9 }}>
                     <Popup><b>{r.street || r.address}</b><br />{r.type}{r.phone && <> · {fmtPhone(r.phone)}</>}<br />
-                      <Link to={createPath({ resource: fc ? 'foreclosures' : 'properties', id: r.id, type: 'show' })}>Open record</Link></Popup>
+                      <Link to={createPath({ resource: fc ? 'foreclosures' : r.distressed ? 'land' : 'properties', id: r.id, type: 'show' })}>Open record</Link></Popup>
                   </CircleMarker>
                 );
               })}
@@ -248,6 +278,7 @@ const AppMenu = () => (
   <Menu>
     <Menu.DashboardItem primaryText="Overview" />
     <Menu.ResourceItem name="foreclosures" />
+    <Menu.ResourceItem name="land" />
     <Menu.ResourceItem name="properties" />
   </Menu>
 );
@@ -260,18 +291,19 @@ export default function App() {
   const [error, setError] = useState('');
   useEffect(() => {
     const get = f => fetch(`/data/${f}.json`).then(r => r.ok ? r.json() : []).catch(() => []);
-    Promise.all([get(LAND ? 'land' : 'investor'), get('foreclosures')])
-      .then(([props, fcs]) => setState({ props, fcs, provider: fakeDataProvider({ properties: props, foreclosures: fcs }) }))
+    Promise.all([get('investor'), get('foreclosures'), get('land')])
+      .then(([props, fcs, land]) => setState({ props, fcs, land, provider: fakeDataProvider({ properties: props, foreclosures: fcs, land }) }))
       .catch(e => setError(String(e)));
   }, []);
   if (error) return <p>Could not load data: {error}</p>;
   if (!state) return <Box sx={{ p: 6, fontFamily: 'system-ui', color: C.sub }}>Loading leads…</Box>;
-  const anyP = state.props.some(r => r.hasPhone), anyF = state.fcs.some(r => r.hasPhone);
+  const anyP = state.props.some(r => r.hasPhone), anyF = state.fcs.some(r => r.hasPhone), anyL = state.land.some(r => r.hasPhone);
   return (
     <Admin title="Leads" theme={theme} dataProvider={state.provider} layout={AppLayout} disableTelemetry
-      dashboard={() => <Dashboard props={state.props} fcs={state.fcs} />}>
+      dashboard={() => <Dashboard props={state.props} fcs={state.fcs} land={state.land} />}>
       <Resource name="foreclosures" options={{ label: 'Foreclosures' }} list={() => <ForeclosureList anyPhones={anyF} />} show={RecordShow} />
-      <Resource name="properties" options={{ label: PROP_LABEL }} list={() => <PropertyList anyPhones={anyP} />} show={RecordShow} />
+      <Resource name="land" options={{ label: 'Distressed land' }} list={() => <LandList anyPhones={anyL} />} show={RecordShow} />
+      <Resource name="properties" options={{ label: PROP_LABEL }} list={() => <PropertyList anyPhones={false} />} show={RecordShow} />
     </Admin>
   );
 }

@@ -14,7 +14,7 @@ const SETS = {
     ['Apartments 5+', "UseCode LIKE '05%' AND UseCode NOT LIKE '%V'"],
     ['Industrial', "UseCode LIKE '3%' AND UseCode NOT LIKE '%V'"],
   ],
-  land: [['Vacant land', "UseCode LIKE '%V'"]],
+  // Vacant land is NOT pulled here: only distressed land is shown (see scripts/build-land.mjs)
 };
 
 async function query(where, extra) {

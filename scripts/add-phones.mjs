@@ -13,10 +13,11 @@ if (!APP_PASSWORD) {
 }
 
 // Foreclosures get looked up first, then investor properties (or land), up to PHONE_LIMIT in total
-const files = ['public/data/foreclosures.json', `public/data/${process.env.VITE_DATASET === 'land' ? 'land' : 'investor'}.json`];
+// RULES: phones only for foreclosures (upcoming or likely postponed) and distressed land. Never plain parcels.
+const files = ['public/data/foreclosures.json', 'public/data/land.json'];
 const sets = await Promise.all(files.map(f => readFile(f, 'utf8').then(JSON.parse).catch(() => [])));
 sets.forEach((rows, i) => rows.forEach(r => { r._key = `${i ? 'p' : 'f'}:${r.id}`; }));
-const targets = sets.flatMap(rows => rows.filter(r => /^[1-9]/.test(r.street || '') && r.city)
+const targets = sets.flatMap(rows => rows.filter(r => (r.type === 'Foreclosure' || r.distressed) && /^[1-9]/.test(r.street || '') && r.city)
   .sort((a, b) => (a.miles ?? 99) - (b.miles ?? 99))).slice(0, limit);
 
 const cache = await readFile(CACHE, 'utf8').then(JSON.parse).catch(() => ({}));

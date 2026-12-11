@@ -21,3 +21,17 @@ Notes
 - `APP_PASSWORD`: required. Log in with username `team`. Without it the site is blocked.
 - `TRACERFY_API_KEY` and `PHONE_LIMIT`: optional phone lookup during each build. Every redeploy spends credits again.
 - Never commit data files that contain phone numbers. This repo is public.
+
+## Data rules (what the app keeps)
+**Foreclosures** (trustee sale notices, LA + Orange County, last 12 months, from capublicnotice.com)
+- KEEP: auction date still ahead.
+- KEEP: auction passed, and LA County Assessor shows no new owner recorded since (likely postponed).
+- DROP: sold at auction (new owner recorded on/after the auction date).
+- DROP: auction passed but status can't be confirmed yet (too recent, or Orange County).
+
+**Distressed land** (LA County vacant parcels)
+- KEEP: vacant parcel whose property taxes are in default (LA County Assessor `TaxDefaultedYear`).
+- Flag: in default 5+ years = eligible for the county tax sale.
+- DROP: plain vacant land with taxes paid.
+
+**Phone numbers** (Tracerfy): only foreclosures and distressed land. Never plain investor parcels.

@@ -61,8 +61,11 @@ const pre = (await read('data/notices.psv')).split('\n').filter(l => l.trim() &&
     trustee, trustor, status: STATUS[st], source: `https://www.capublicnotice.com/advert/-Notices_${src}` };
 });
 for (const n of pre) {
+  // RULES: keep (1) auctions still ahead and (2) auctions that passed with no sale recorded (likely postponed).
+  // Drop anything sold at auction, and any auction that has passed without a confirmed status.
   if (!n.saleDate) continue;
-  if (n.saleDate < today && n.status === STATUS.U) n.status = STATUS.R;
+  if (n.status === STATUS.U && n.saleDate < today) continue;
+  if (n.status !== STATUS.U && n.status !== STATUS.P) continue;
   const ain = (n.apn || '').replace(/\D/g, '');
   const p = n.county === 'Los Angeles' ? await parcel(ain) : null;
   const lat = Number(p?.CENTER_LAT) || null, lon = Number(p?.CENTER_LON) || null;
