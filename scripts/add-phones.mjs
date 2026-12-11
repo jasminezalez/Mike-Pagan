@@ -1,11 +1,14 @@
 // Looks up owner phones with Tracerfy during the build. Costs credits on EVERY run.
 // Needs TRACERFY_API_KEY, APP_PASSWORD and PHONE_LIMIT (max properties to look up).
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
+
+// Past results are kept in Vercel's build cache so redeploys don't pay twice (best effort)
+const CACHE = 'node_modules/.cache/phones.json';
 
 const { TRACERFY_API_KEY: key, APP_PASSWORD, PHONE_LIMIT } = process.env;
 const limit = Number(PHONE_LIMIT || 0);
-if (!key || !APP_PASSWORD || !(limit > 0)) {
-  console.log('Phone lookup skipped (set TRACERFY_API_KEY, APP_PASSWORD and PHONE_LIMIT).');
+if (!APP_PASSWORD) {
+  console.log('Phone lookup skipped (APP_PASSWORD not set).');
   process.exit(0);
 }
 
@@ -15,8 +18,11 @@ const targets = rows.filter(r => /^[1-9]/.test(r.street) && r.city)
   .sort((a, b) => (a.type > b.type) - (a.type < b.type) || a.miles - b.miles)
   .slice(0, limit);
 
+const cache = await readFile(CACHE, 'utf8').then(JSON.parse).catch(() => ({}));
+const pending = key ? targets.filter(r => !(r.id in cache)) : [];
+
 let tried = 0, hits = 0, callable = 0, credits = 0;
-for (const r of targets) {
+for (const r of pending) {
   try {
     const res = await fetch('https://tracerfy.com/v1/api/trace/lookup/', {
       method: 'POST',
@@ -29,6 +35,7 @@ for (const r of targets) {
     const json = await res.json();
     tried++;
     credits += json.credits_deducted || 0;
+    cache[r.id] = {};
     if (!json.hit) continue;
     hits++;
     r.owner = json.persons.map(p => p.full_name).filter(Boolean).join(', ');
@@ -39,8 +46,13 @@ for (const r of targets) {
     r.phone = r.phones.find(n => !n.doNotCall)?.number || '';
     r.hasPhone = Boolean(r.phone);
     r.phoneSource = 'Tracerfy';
+    cache[r.id] = { owner: r.owner, phones: r.phones, phone: r.phone, hasPhone: r.hasPhone, phoneSource: r.phoneSource };
     if (r.hasPhone) callable++;
   } catch (e) { console.log(`Lookup error: ${e.name}`); }
 }
+for (const r of rows) Object.assign(r, cache[r.id]);
 await writeFile(file, JSON.stringify(rows));
+await mkdir('node_modules/.cache', { recursive: true });
+await writeFile(CACHE, JSON.stringify(cache));
+console.log(`Saved lookups on file: ${Object.keys(cache).length}`);
 console.log(`Phones: ${tried} looked up, ${hits} matched, ${callable} with a callable number, ${credits} credits used`);
