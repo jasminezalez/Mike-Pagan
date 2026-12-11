@@ -6,7 +6,7 @@ const URL = 'https://public.gis.lacounty.gov/public/rest/services/LACounty_Cache
 const DOWNEY = { x: -118.1332, y: 33.9401 };
 const MILES = 30;
 const MAX = Number(process.env.MAX || 2000);
-const FIELDS = 'AIN,SitusFullAddress,SitusCity,SitusZIP,UseCode,UseDescription,YearBuilt1,Units1,SQFTmain1,Roll_Year,Roll_LandValue,Roll_ImpValue,CENTER_LAT,CENTER_LON';
+const FIELDS = 'AIN,SitusAddress,SitusFullAddress,SitusCity,SitusZIP,UseCode,UseDescription,YearBuilt1,Units1,SQFTmain1,Roll_Year,Roll_LandValue,Roll_ImpValue,CENTER_LAT,CENTER_LON';
 
 // LA County use codes: 05 = apartments 5+, 3 = industrial, trailing V = vacant
 const SETS = {
@@ -52,12 +52,12 @@ for (const [name, groups] of Object.entries(SETS)) {
         const lat = Number(p.CENTER_LAT), lon = Number(p.CENTER_LON);
         rows.set(p.AIN, {
           id: p.AIN, type, address: p.SitusFullAddress?.trim() || '(no street address)',
-          city: p.SitusCity?.trim() || '', zip: (p.SitusZIP || '').slice(0, 5),
+          street: p.SitusAddress?.trim() || '', city: (p.SitusCity || '').replace(/\s+CA\s*$/, '').trim(), zip: (p.SitusZIP || '').slice(0, 5),
           use: p.UseDescription, yearBuilt: Number(p.YearBuilt1) || null, units: p.Units1 || null,
           sqft: p.SQFTmain1 || null, landValue: p.Roll_LandValue, improvementValue: p.Roll_ImpValue,
           rollYear: p.Roll_Year, lat: lat || null, lon: lon || null,
           miles: lat && lon ? miles(lat, lon) : null,
-          owner: '', phone: '', phoneSource: '',
+          owner: '', phone: '', phones: [], hasPhone: false, phoneSource: '',
         });
       }
     }

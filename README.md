@@ -16,3 +16,8 @@ Notes
 - LA County only. Orange and other counties within 30 miles still need adding.
 - Anything deployed this way is public to anyone with the link unless you turn on access protection.
 - Vercel Hobby is for non-commercial use.
+
+## Password and phone numbers (Vercel environment variables)
+- `APP_PASSWORD`: required. Log in with username `team`. Without it the site is blocked.
+- `TRACERFY_API_KEY` and `PHONE_LIMIT`: optional phone lookup during each build. Every redeploy spends credits again.
+- Never commit data files that contain phone numbers. This repo is public.

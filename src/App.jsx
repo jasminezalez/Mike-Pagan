@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Admin, Resource, CustomRoutes, Layout, Menu, Title, List, DatagridConfigurable, TextField,
-  NumberField, FunctionField, Show, SimpleShowLayout, TextInput, SelectInput, NumberInput,
+  NumberField, FunctionField, Show, SimpleShowLayout, TextInput, SelectInput, NumberInput, BooleanInput,
   TopToolbar, ExportButton, SelectColumnsButton, FilterButton, Link } from 'react-admin';
 import { Route } from 'react-router-dom';
 import fakeDataProvider from 'ra-data-fakerest';
@@ -16,10 +16,14 @@ const filters = [
   <TextInput key="q" source="q" label="Search" alwaysOn />,
   <SelectInput key="t" source="type" choices={['Apartments 5+', 'Industrial', 'Vacant land'].map(v => ({ id: v, name: v }))} />,
   <TextInput key="c" source="city" label="City (exact)" />,
+  <BooleanInput key="p" source="hasPhone" label="Has a callable number" />,
   <TextInput key="z" source="zip" label="ZIP" />,
   <NumberInput key="m" source="miles_lte" label="Max miles from Downey" />,
 ];
 const phone = r => r.phone ? <a href={`tel:${r.phone}`}>{r.phone}</a> : 'Not found yet';
+const allPhones = r => !r.phones?.length ? 'Not found yet' : r.phones.map((n, i) => (
+  <div key={i}>{n.doNotCall ? `${n.number} (DO NOT CALL)` : <a href={`tel:${n.number}`}>{n.number}</a>} {n.type} {n.name}</div>
+));
 
 const PropertyList = () => (
   <List filters={filters} perPage={25} sort={{ field: 'miles', order: 'ASC' }}
@@ -28,7 +32,7 @@ const PropertyList = () => (
       <TextField source="address" /><TextField source="type" /><NumberField source="miles" />
       <NumberField source="units" /><TextField source="yearBuilt" />
       <NumberField source="landValue" options={money} /><NumberField source="improvementValue" options={money} />
-      <FunctionField label="Phone" render={phone} />
+      <TextField source="owner" emptyText="-" /><FunctionField label="Phone" render={phone} />
     </DatagridConfigurable>
   </List>
 );
@@ -38,7 +42,7 @@ const PropertyShow = () => (
     <NumberField source="miles" label="Miles from Downey" /><NumberField source="units" /><NumberField source="sqft" />
     <TextField source="yearBuilt" /><TextField source="rollYear" />
     <NumberField source="landValue" options={money} /><NumberField source="improvementValue" options={money} />
-    <TextField source="owner" emptyText="Not found yet" /><FunctionField label="Phone" render={phone} />
+    <TextField source="owner" emptyText="Not found yet" /><FunctionField label="Phone numbers" render={allPhones} />
   </SimpleShowLayout></Show>
 );
 

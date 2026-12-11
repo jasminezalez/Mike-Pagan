@@ -1,0 +1,46 @@
+// Looks up owner phones with Tracerfy during the build. Costs credits on EVERY run.
+// Needs TRACERFY_API_KEY, APP_PASSWORD and PHONE_LIMIT (max properties to look up).
+import { readFile, writeFile } from 'node:fs/promises';
+
+const { TRACERFY_API_KEY: key, APP_PASSWORD, PHONE_LIMIT } = process.env;
+const limit = Number(PHONE_LIMIT || 0);
+if (!key || !APP_PASSWORD || !(limit > 0)) {
+  console.log('Phone lookup skipped (set TRACERFY_API_KEY, APP_PASSWORD and PHONE_LIMIT).');
+  process.exit(0);
+}
+
+const file = `public/data/${process.env.VITE_DATASET === 'land' ? 'land' : 'foreclosures'}.json`;
+const rows = JSON.parse(await readFile(file, 'utf8'));
+const targets = rows.filter(r => /^[1-9]/.test(r.street) && r.city)
+  .sort((a, b) => (a.type > b.type) - (a.type < b.type) || a.miles - b.miles)
+  .slice(0, limit);
+
+let tried = 0, hits = 0, callable = 0, credits = 0;
+for (const r of targets) {
+  try {
+    const res = await fetch('https://tracerfy.com/v1/api/trace/lookup/', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address: r.street, city: r.city, state: 'CA', zip: r.zip, find_owner: true }),
+      signal: AbortSignal.timeout(30000),
+    });
+    if ([401, 402, 403].includes(res.status)) { console.log(`Tracerfy stopped: HTTP ${res.status}`); break; }
+    if (!res.ok) { console.log(`Lookup failed: HTTP ${res.status}`); continue; }
+    const json = await res.json();
+    tried++;
+    credits += json.credits_deducted || 0;
+    if (!json.hit) continue;
+    hits++;
+    r.owner = json.persons.map(p => p.full_name).filter(Boolean).join(', ');
+    r.phones = json.persons.flatMap(p => (p.phones || []).map(n => ({
+      number: n.number, type: n.type, name: p.full_name,
+      doNotCall: Boolean(n.dnc || n.tcpa || p.litigator || p.deceased),
+    })));
+    r.phone = r.phones.find(n => !n.doNotCall)?.number || '';
+    r.hasPhone = Boolean(r.phone);
+    r.phoneSource = 'Tracerfy';
+    if (r.hasPhone) callable++;
+  } catch (e) { console.log(`Lookup error: ${e.name}`); }
+}
+await writeFile(file, JSON.stringify(rows));
+console.log(`Phones: ${tried} looked up, ${hits} matched, ${callable} with a callable number, ${credits} credits used`);
