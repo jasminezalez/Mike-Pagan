@@ -10,6 +10,9 @@ import 'leaflet/dist/leaflet.css';
 import { theme, C } from './theme';
 
 const LAND = false;
+const USER = { first: 'Mike', full: 'Mike Pagan', initials: 'MP' };
+const RADIUS = 30;
+const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
 const PROP_LABEL = 'Investor properties';
 const usd = v => v == null ? '—' : v.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 const fmtDate = d => d ? new Date(`${d}T12:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—';
@@ -198,8 +201,8 @@ const Dashboard = ({ props, fcs, land }) => {
   return (
     <Box>
       <Title title="Overview" />
-      <Box sx={{ mb: 3 }}><Typography variant="h4">Good {new Date().getHours() < 12 ? 'morning' : 'afternoon'}</Typography>
-        <Typography color={C.sub}>Leads within 30 miles of Downey, CA.</Typography></Box>
+      <Box sx={{ mb: 3 }}><Typography variant="h4">{greeting()}, {USER.first}</Typography>
+        <Typography color={C.sub}>Here's what's on the board within {RADIUS} miles of Downey.</Typography></Box>
       <Grid container spacing={2} sx={{ mb: 3 }}>
         <Grid size={{ xs: 6, md: 3 }}><Kpi label="Foreclosures" value={fcs.length} sub={`${fcs.filter(r => r.daysToSale >= 0).length} upcoming · ${fcs.filter(r => r.daysToSale < 0).length} passed, not sold`} color={C.red} /></Grid>
         <Grid size={{ xs: 6, md: 3 }}><Kpi label="Auctions in 14 days" value={soon} sub="Act on these first" color={C.amber} /></Grid>
@@ -282,8 +285,14 @@ const AppMenu = () => (
     <Menu.ResourceItem name="properties" />
   </Menu>
 );
+const UserChip = () => (
+  <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mr: 1 }}>
+    <Typography variant="body2" color={C.sub} sx={{ display: { xs: 'none', sm: 'block' } }}>{USER.full}</Typography>
+    <Avatar sx={{ width: 32, height: 32, fontSize: 13, fontWeight: 700, bgcolor: C.brandSoft, color: C.brand }}>{USER.initials}</Avatar>
+  </Stack>
+);
 const AppLayout = ({ children }) => (
-  <Layout menu={AppMenu} appBar={() => <AppBar color="inherit" userMenu={false}><Brand /></AppBar>}>{children}</Layout>
+  <Layout menu={AppMenu} appBar={() => <AppBar color="inherit" userMenu={false} toolbar={<UserChip />}><Brand /></AppBar>}>{children}</Layout>
 );
 
 export default function App() {
