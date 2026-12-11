@@ -54,9 +54,15 @@ for (const b of blocks) {
   });
 }
 // Pre-extracted notices (data/notices.json), scraped from capublicnotice.com
-const pre = JSON.parse((await read('data/notices.json')) || '[]');
+const STATUS = { U: 'Upcoming auction', R: 'Auction passed, result not recorded yet', P: 'Auction passed, no sale recorded (likely postponed)' };
+const pre = (await read('data/notices.psv')).split('\n').filter(l => l.trim() && !l.startsWith('#')).map(l => {
+  const [src, c, ts, apn, street, city, zip, saleDate, bal, trustee, trustor, st] = l.split('|');
+  return { src, county: c === 'L' ? 'Los Angeles' : 'Orange', ts, apn, street, city, zip, saleDate, unpaidBalance: Number(bal) || null,
+    trustee, trustor, status: STATUS[st], source: `https://www.capublicnotice.com/advert/-Notices_${src}` };
+});
 for (const n of pre) {
-  if (!n.saleDate || n.saleDate < today) continue;
+  if (!n.saleDate) continue;
+  if (n.saleDate < today && n.status === STATUS.U) n.status = STATUS.R;
   const ain = (n.apn || '').replace(/\D/g, '');
   const p = n.county === 'Los Angeles' ? await parcel(ain) : null;
   const lat = Number(p?.CENTER_LAT) || null, lon = Number(p?.CENTER_LON) || null;
@@ -66,7 +72,7 @@ for (const n of pre) {
     id: n.ts || ain || n.src, type: 'Foreclosure', address: `${n.street}, ${n.city} CA ${n.zip}`,
     street: n.street.toUpperCase(), city: n.city.toUpperCase(), zip: n.zip, county: n.county, apn: n.apn,
     saleDate: n.saleDate, daysToSale: Math.round((new Date(n.saleDate) - new Date(today)) / 864e5),
-    unpaidBalance: n.unpaidBalance, trustee: n.trustee, trustor: n.trustor, source: n.source,
+    unpaidBalance: n.unpaidBalance, status: n.status, upcoming: n.saleDate >= today, trustee: n.trustee, trustor: n.trustor, source: n.source,
     use: p?.UseDescription || '', units: p?.Units1 || null, yearBuilt: Number(p?.YearBuilt1) || null,
     sqft: p?.SQFTmain1 || null, landValue: p?.Roll_LandValue ?? null, improvementValue: p?.Roll_ImpValue ?? null,
     lat, lon, miles: dist, owner: n.trustor, phone: '', phones: [], hasPhone: false, phoneSource: '',
@@ -74,4 +80,4 @@ for (const n of pre) {
 }
 const uniq = [...new Map(out.map(r => [r.id, r])).values()];
 await writeFile('public/data/foreclosures.json', JSON.stringify(uniq));
-console.log(`Foreclosures: ${uniq.length} upcoming saved from ${blocks.length} notices`);
+console.log(`Foreclosures: ${uniq.length} saved (${uniq.filter(r => r.upcoming).length} upcoming)`);

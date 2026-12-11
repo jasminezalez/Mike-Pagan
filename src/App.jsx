@@ -17,7 +17,9 @@ const fmtPhone = n => { const d = String(n).replace(/\D/g, '').slice(-10); retur
 const TYPE = { 'Apartments 5+': [C.brand, C.brandSoft], Industrial: [C.violet, C.violetSoft], 'Vacant land': [C.green, C.greenSoft], Foreclosure: [C.red, C.redSoft] };
 
 const TypeChip = ({ type }) => { const [c, bg] = TYPE[type] || [C.sub, C.line]; return <Chip label={type} size="small" sx={{ color: c, bgcolor: bg }} />; };
-const SaleChip = ({ days }) => days == null ? null : (
+const SaleChip = ({ days, status }) => days != null && days < 0 ? (
+  <Chip size="small" label={/postponed/.test(status || '') ? 'Passed, likely postponed' : 'Passed, result pending'} sx={{ color: C.sub, bgcolor: C.line }} />
+) : days == null ? null : (
   <Chip size="small" label={days === 0 ? 'Auction today' : `${days} day${days === 1 ? '' : 's'} to auction`}
     sx={days <= 14 ? { color: C.red, bgcolor: C.redSoft } : { color: C.amber, bgcolor: C.amberSoft }} />
 );
@@ -42,7 +44,9 @@ const propFilters = [
 const fcFilters = [
   <TextInput key="q" source="q" label="Search address, trustee, owner" alwaysOn sx={{ minWidth: 300 }} />,
   <BooleanInput key="p" source="hasPhone" label="Has phone number" alwaysOn />,
+  <SelectInput key="s" source="status" label="Status" alwaysOn choices={['Upcoming auction', 'Auction passed, no sale recorded (likely postponed)', 'Auction passed, result not recorded yet'].map(v => ({ id: v, name: v }))} />,
   <NumberInput key="d" source="daysToSale_lte" label="Auction within (days)" />,
+  <SelectInput key="c" source="county" choices={['Los Angeles', 'Orange'].map(v => ({ id: v, name: v }))} />,
   <TextInput key="z" source="zip" label="ZIP" />,
 ];
 const Toolbar = () => <TopToolbar><FilterButton /><ExportButton maxResults={100000} /></TopToolbar>;
@@ -70,14 +74,14 @@ const PropertyList = ({ anyPhones }) => (
 
 const ForeclosureList = ({ anyPhones }) => (
   <Box>
-    <PageHead title="Foreclosures" sub="Upcoming trustee sales from published notices. Completed sales are removed." />
-    <List filters={fcFilters} perPage={25} sort={{ field: 'saleDate', order: 'ASC' }} actions={<Toolbar />} title="Foreclosures"
+    <PageHead title="Foreclosures" sub="Trustee sale notices from the last 12 months. Properties that sold at auction are removed; LA sale status comes from County Assessor records." />
+    <List filters={fcFilters} perPage={25} sort={{ field: 'daysToSale', order: 'DESC' }} actions={<Toolbar />} title="Foreclosures"
       filterDefaultValues={anyPhones ? { hasPhone: true } : {}}
       empty={<EmptyState text="No upcoming foreclosures loaded yet. Paste trustee sale notices into data/notices.txt and redeploy." />}>
       <Datagrid rowClick="show" bulkActionButtons={false}>
         <FunctionField label="Property" sortBy="street" render={r => <Address r={r} />} />
         <FunctionField label="Auction" sortBy="saleDate" render={r => <Stack sx={{ alignItems: 'flex-start' }} spacing={0.5}>
-          <Typography variant="body2" fontWeight={600}>{fmtDate(r.saleDate)}</Typography><SaleChip days={r.daysToSale} /></Stack>} />
+          <Typography variant="body2" fontWeight={600}>{fmtDate(r.saleDate)}</Typography><SaleChip days={r.daysToSale} status={r.status} /></Stack>} />
         <FunctionField label="Unpaid balance" sortBy="unpaidBalance" render={r => <b>{usd(r.unpaidBalance)}</b>} />
         <TextField source="trustee" emptyText="—" />
         <TextField source="owner" label="Borrower / owner" emptyText="—" />
@@ -103,12 +107,13 @@ const Detail = () => {
     <Grid container spacing={3} sx={{ mt: 0 }}>
       <Grid size={{ xs: 12, md: 8 }}>
         <Card><CardContent sx={{ p: 3 }}>
-          <Stack direction="row" spacing={1} sx={{ mb: 1 }}><TypeChip type={r.type} />{fc && <SaleChip days={r.daysToSale} />}</Stack>
+          <Stack direction="row" spacing={1} sx={{ mb: 1 }}><TypeChip type={r.type} />{fc && <SaleChip days={r.daysToSale} status={r.status} />}</Stack>
           <Typography variant="h5">{r.street || r.address}</Typography>
           <Typography color={C.sub}>{[r.city, 'CA', r.zip].filter(Boolean).join(' ')}{r.miles != null && ` · ${r.miles} miles from Downey`}</Typography>
           <Divider sx={{ my: 2 }} />
           <Grid container columnSpacing={3}>
-            {fc && <><Grid size={{ xs: 6, sm: 4 }}><Field label="Auction date">{fmtDate(r.saleDate)}</Field></Grid>
+            {fc && <><Grid size={{ xs: 12 }}><Field label="Status">{r.status}</Field></Grid>
+              <Grid size={{ xs: 6, sm: 4 }}><Field label="Auction date">{fmtDate(r.saleDate)}</Field></Grid>
               <Grid size={{ xs: 6, sm: 4 }}><Field label="Unpaid balance">{usd(r.unpaidBalance)}</Field></Grid>
               <Grid size={{ xs: 6, sm: 4 }}><Field label="Trustee">{r.trustee || '—'}</Field></Grid></>}
             <Grid size={{ xs: 6, sm: 4 }}><Field label="Use">{r.use || r.type}</Field></Grid>
@@ -158,15 +163,15 @@ const Dashboard = ({ props, fcs }) => {
   const createPath = useCreatePath();
   const all = useMemo(() => [...fcs, ...props], [props, fcs]);
   const phones = all.filter(r => r.hasPhone).length;
-  const soon = fcs.filter(r => r.daysToSale <= 14).length;
-  const upcoming = [...fcs].sort((a, b) => a.saleDate.localeCompare(b.saleDate)).slice(0, 6);
+  const soon = fcs.filter(r => r.daysToSale >= 0 && r.daysToSale <= 14).length;
+  const upcoming = fcs.filter(r => r.daysToSale >= 0).sort((a, b) => a.saleDate.localeCompare(b.saleDate)).slice(0, 6);
   return (
     <Box>
       <Title title="Overview" />
       <Box sx={{ mb: 3 }}><Typography variant="h4">Good {new Date().getHours() < 12 ? 'morning' : 'afternoon'}</Typography>
         <Typography color={C.sub}>Leads within 30 miles of Downey, CA.</Typography></Box>
       <Grid container spacing={2} sx={{ mb: 3 }}>
-        <Grid size={{ xs: 6, md: 3 }}><Kpi label="Foreclosures" value={fcs.length} sub="Upcoming trustee sales" color={C.red} /></Grid>
+        <Grid size={{ xs: 6, md: 3 }}><Kpi label="Foreclosures" value={fcs.length} sub={`${fcs.filter(r => r.daysToSale >= 0).length} upcoming · ${fcs.filter(r => r.daysToSale < 0).length} passed, not sold`} color={C.red} /></Grid>
         <Grid size={{ xs: 6, md: 3 }}><Kpi label="Auctions in 14 days" value={soon} sub="Act on these first" color={C.amber} /></Grid>
         <Grid size={{ xs: 6, md: 3 }}><Kpi label={PROP_LABEL} value={props.length.toLocaleString()} sub="Assessor records" /></Grid>
         <Grid size={{ xs: 6, md: 3 }}><Kpi label="With a phone number" value={phones.toLocaleString()} sub="Ready to call" color={C.green} /></Grid>
