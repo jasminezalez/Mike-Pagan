@@ -1,4 +1,4 @@
-// Pulls real LA County parcel records within 30 miles of Downey into public/data/*.json
+// Pulls real LA County parcel records (investor + land) within 30 miles of Downey into public/data/*.json
 // Run: npm run data   (MAX=5000 npm run data for more rows per group)
 import { writeFile } from 'node:fs/promises';
 
@@ -10,7 +10,7 @@ const FIELDS = 'AIN,SitusAddress,SitusFullAddress,SitusCity,SitusZIP,UseCode,Use
 
 // LA County use codes: 05 = apartments 5+, 3 = industrial, trailing V = vacant
 const SETS = {
-  foreclosures: [
+  investor: [
     ['Apartments 5+', "UseCode LIKE '05%' AND UseCode NOT LIKE '%V'"],
     ['Industrial', "UseCode LIKE '3%' AND UseCode NOT LIKE '%V'"],
   ],
@@ -49,6 +49,7 @@ for (const [name, groups] of Object.entries(SETS)) {
       if (!features.length) break;
       got += features.length;
       for (const { attributes: p } of features) {
+        if (!/^[1-9]/.test(p.SitusAddress?.trim() || '')) continue; // no usable street address
         const lat = Number(p.CENTER_LAT), lon = Number(p.CENTER_LON);
         rows.set(p.AIN, {
           id: p.AIN, type, address: p.SitusFullAddress?.trim() || '(no street address)',

@@ -12,14 +12,15 @@ if (!APP_PASSWORD) {
   process.exit(0);
 }
 
-const file = `public/data/${process.env.VITE_DATASET === 'land' ? 'land' : 'foreclosures'}.json`;
-const rows = JSON.parse(await readFile(file, 'utf8'));
-const targets = rows.filter(r => /^[1-9]/.test(r.street) && r.city)
-  .sort((a, b) => (a.type > b.type) - (a.type < b.type) || a.miles - b.miles)
-  .slice(0, limit);
+// Foreclosures get looked up first, then investor properties (or land), up to PHONE_LIMIT in total
+const files = ['public/data/foreclosures.json', `public/data/${process.env.VITE_DATASET === 'land' ? 'land' : 'investor'}.json`];
+const sets = await Promise.all(files.map(f => readFile(f, 'utf8').then(JSON.parse).catch(() => [])));
+sets.forEach((rows, i) => rows.forEach(r => { r._key = `${i ? 'p' : 'f'}:${r.id}`; }));
+const targets = sets.flatMap(rows => rows.filter(r => /^[1-9]/.test(r.street || '') && r.city)
+  .sort((a, b) => (a.miles ?? 99) - (b.miles ?? 99))).slice(0, limit);
 
 const cache = await readFile(CACHE, 'utf8').then(JSON.parse).catch(() => ({}));
-const pending = key ? targets.filter(r => !(r.id in cache)) : [];
+const pending = key ? targets.filter(r => !(r._key in cache)) : [];
 
 let tried = 0, hits = 0, callable = 0, credits = 0;
 for (const r of pending) {
@@ -35,10 +36,10 @@ for (const r of pending) {
     const json = await res.json();
     tried++;
     credits += json.credits_deducted || 0;
-    cache[r.id] = {};
+    cache[r._key] = {};
     if (!json.hit) continue;
     hits++;
-    r.owner = json.persons.map(p => p.full_name).filter(Boolean).join(', ');
+    r.owner = r.owner || json.persons.map(p => p.full_name).filter(Boolean).join(', ');
     r.phones = json.persons.flatMap(p => (p.phones || []).map(n => ({
       number: n.number, type: n.type, name: p.full_name,
       doNotCall: Boolean(n.dnc || n.tcpa || p.litigator || p.deceased),
@@ -46,12 +47,14 @@ for (const r of pending) {
     r.phone = r.phones.find(n => !n.doNotCall)?.number || '';
     r.hasPhone = Boolean(r.phone);
     r.phoneSource = 'Tracerfy';
-    cache[r.id] = { owner: r.owner, phones: r.phones, phone: r.phone, hasPhone: r.hasPhone, phoneSource: r.phoneSource };
+    cache[r._key] = { owner: r.owner, phones: r.phones, phone: r.phone, hasPhone: r.hasPhone, phoneSource: r.phoneSource };
     if (r.hasPhone) callable++;
   } catch (e) { console.log(`Lookup error: ${e.name}`); }
 }
-for (const r of rows) Object.assign(r, cache[r.id]);
-await writeFile(file, JSON.stringify(rows));
+for (const [i, rows] of sets.entries()) {
+  for (const r of rows) { Object.assign(r, cache[r._key]); delete r._key; }
+  await writeFile(files[i], JSON.stringify(rows));
+}
 await mkdir('node_modules/.cache', { recursive: true });
 await writeFile(CACHE, JSON.stringify(cache));
 console.log(`Saved lookups on file: ${Object.keys(cache).length}`);

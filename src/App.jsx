@@ -1,89 +1,271 @@
-import { useEffect, useState } from 'react';
-import { Admin, Resource, CustomRoutes, Layout, Menu, Title, List, DatagridConfigurable, TextField,
-  NumberField, FunctionField, Show, SimpleShowLayout, TextInput, SelectInput, NumberInput, BooleanInput,
-  TopToolbar, ExportButton, SelectColumnsButton, FilterButton, Link } from 'react-admin';
-import { Route } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Admin, Resource, Layout, Menu, AppBar, TitlePortal, Title, List, Datagrid, TextField, NumberField,
+  FunctionField, Show, TextInput, SelectInput, NumberInput, BooleanInput, TopToolbar, ExportButton,
+  FilterButton, Link, useRecordContext, useCreatePath } from 'react-admin';
 import fakeDataProvider from 'ra-data-fakerest';
-import { MapContainer, TileLayer, CircleMarker, Popup } from 'react-leaflet';
+import { MapContainer, TileLayer, CircleMarker, Popup, LayersControl, LayerGroup } from 'react-leaflet';
+import { Box, Card, CardContent, Chip, Stack, Typography, Button, Divider, Grid, Avatar } from '@mui/material';
+import '@fontsource-variable/inter';
 import 'leaflet/dist/leaflet.css';
+import { theme, C } from './theme';
 
-// One codebase, two apps: set VITE_DATASET=land for the land app
-const DATASET = import.meta.env.VITE_DATASET === 'land' ? 'land' : 'foreclosures';
-const LABEL = DATASET === 'land' ? 'Land parcels' : 'Investor properties';
-const money = { style: 'currency', currency: 'USD', maximumFractionDigits: 0 };
+const LAND = import.meta.env.VITE_DATASET === 'land';
+const PROP_LABEL = LAND ? 'Land parcels' : 'Investor properties';
+const usd = v => v == null ? '—' : v.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+const fmtDate = d => d ? new Date(`${d}T12:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—';
+const fmtPhone = n => { const d = String(n).replace(/\D/g, '').slice(-10); return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : n; };
+const TYPE = { 'Apartments 5+': [C.brand, C.brandSoft], Industrial: [C.violet, C.violetSoft], 'Vacant land': [C.green, C.greenSoft], Foreclosure: [C.red, C.redSoft] };
 
-const filters = [
-  <TextInput key="q" source="q" label="Search" alwaysOn />,
-  <SelectInput key="t" source="type" choices={['Apartments 5+', 'Industrial', 'Vacant land'].map(v => ({ id: v, name: v }))} />,
-  <TextInput key="c" source="city" label="City (exact)" />,
-  <BooleanInput key="p" source="hasPhone" label="Has a callable number" />,
+const TypeChip = ({ type }) => { const [c, bg] = TYPE[type] || [C.sub, C.line]; return <Chip label={type} size="small" sx={{ color: c, bgcolor: bg }} />; };
+const SaleChip = ({ days }) => days == null ? null : (
+  <Chip size="small" label={days === 0 ? 'Auction today' : `${days} day${days === 1 ? '' : 's'} to auction`}
+    sx={days <= 14 ? { color: C.red, bgcolor: C.redSoft } : { color: C.amber, bgcolor: C.amberSoft }} />
+);
+const CallButton = ({ r, full }) => r.phone
+  ? <Button size="small" variant={full ? 'contained' : 'outlined'} href={`tel:${r.phone}`} onClick={e => e.stopPropagation()}
+      sx={{ whiteSpace: 'nowrap', minWidth: 0 }}>Call {fmtPhone(r.phone)}</Button>
+  : <Typography variant="body2" color={C.mute}>No number yet</Typography>;
+const Address = ({ r }) => (
+  <Box sx={{ minWidth: 200 }}><Typography variant="body2" fontWeight={600}>{r.street || r.address}</Typography>
+    <Typography variant="caption" color={C.sub}>{[r.city, r.zip].filter(Boolean).join(' ')}{r.miles != null && ` · ${r.miles} mi`}</Typography></Box>
+);
+
+/* ---------- lists ---------- */
+const propFilters = [
+  <TextInput key="q" source="q" label="Search address, city, owner" alwaysOn sx={{ minWidth: 300 }} />,
+  <BooleanInput key="p" source="hasPhone" label="Has phone number" alwaysOn />,
+  <SelectInput key="t" source="type" choices={(LAND ? ['Vacant land'] : ['Apartments 5+', 'Industrial']).map(v => ({ id: v, name: v }))} />,
   <TextInput key="z" source="zip" label="ZIP" />,
   <NumberInput key="m" source="miles_lte" label="Max miles from Downey" />,
+  <NumberInput key="u" source="units_gte" label="Min units" />,
 ];
-const phone = r => r.phone ? <a href={`tel:${r.phone}`}>{r.phone}</a> : 'Not found yet';
-const allPhones = r => !r.phones?.length ? 'Not found yet' : r.phones.map((n, i) => (
-  <div key={i}>{n.doNotCall ? `${n.number} (DO NOT CALL)` : <a href={`tel:${n.number}`}>{n.number}</a>} {n.type} {n.name}</div>
-));
-
-const PropertyList = () => (
-  <List filters={filters} perPage={25} sort={{ field: 'miles', order: 'ASC' }}
-    actions={<TopToolbar><FilterButton /><SelectColumnsButton /><ExportButton maxResults={100000} /></TopToolbar>}>
-    <DatagridConfigurable rowClick="show" bulkActionButtons={false}>
-      <TextField source="address" /><TextField source="type" /><NumberField source="miles" />
-      <NumberField source="units" /><TextField source="yearBuilt" />
-      <NumberField source="landValue" options={money} /><NumberField source="improvementValue" options={money} />
-      <TextField source="owner" emptyText="-" /><FunctionField label="Phone" render={phone} />
-    </DatagridConfigurable>
-  </List>
-);
-const PropertyShow = () => (
-  <Show><SimpleShowLayout>
-    <TextField source="id" label="Parcel number (AIN)" /><TextField source="address" /><TextField source="use" />
-    <NumberField source="miles" label="Miles from Downey" /><NumberField source="units" /><NumberField source="sqft" />
-    <TextField source="yearBuilt" /><TextField source="rollYear" />
-    <NumberField source="landValue" options={money} /><NumberField source="improvementValue" options={money} />
-    <TextField source="owner" emptyText="Not found yet" /><FunctionField label="Phone numbers" render={allPhones} />
-  </SimpleShowLayout></Show>
+const fcFilters = [
+  <TextInput key="q" source="q" label="Search address, trustee, owner" alwaysOn sx={{ minWidth: 300 }} />,
+  <BooleanInput key="p" source="hasPhone" label="Has phone number" alwaysOn />,
+  <NumberInput key="d" source="daysToSale_lte" label="Auction within (days)" />,
+  <TextInput key="z" source="zip" label="ZIP" />,
+];
+const Toolbar = () => <TopToolbar><FilterButton /><ExportButton maxResults={100000} /></TopToolbar>;
+const PageHead = ({ title, sub }) => (
+  <Box sx={{ mb: 1 }}><Typography variant="h5">{title}</Typography><Typography variant="body2" color={C.sub}>{sub}</Typography></Box>
 );
 
-const MapPage = ({ data }) => {
-  const shown = data.filter(r => r.lat && r.lon);
+const PropertyList = ({ anyPhones }) => (
+  <Box>
+    <PageHead title={PROP_LABEL} sub="LA County assessor records within 30 miles of Downey, with owner phone numbers where found." />
+    <List filters={propFilters} perPage={25} sort={{ field: 'miles', order: 'ASC' }} actions={<Toolbar />} title={PROP_LABEL}
+      filterDefaultValues={anyPhones ? { hasPhone: true } : {}}>
+      <Datagrid rowClick="show" bulkActionButtons={false}>
+        <FunctionField label="Property" sortBy="street" render={r => <Address r={r} />} />
+        <FunctionField label="Type" sortBy="type" render={r => <TypeChip type={r.type} />} />
+        {!LAND && <NumberField source="units" />}
+        {!LAND && <TextField source="yearBuilt" label="Built" />}
+        <FunctionField label="Assessed value" sortBy="landValue" render={r => usd((r.landValue || 0) + (r.improvementValue || 0))} />
+        <TextField source="owner" emptyText="—" />
+        <FunctionField label="Contact" render={r => <CallButton r={r} />} />
+      </Datagrid>
+    </List>
+  </Box>
+);
+
+const ForeclosureList = ({ anyPhones }) => (
+  <Box>
+    <PageHead title="Foreclosures" sub="Upcoming trustee sales from published notices. Completed sales are removed." />
+    <List filters={fcFilters} perPage={25} sort={{ field: 'saleDate', order: 'ASC' }} actions={<Toolbar />} title="Foreclosures"
+      filterDefaultValues={anyPhones ? { hasPhone: true } : {}}
+      empty={<EmptyState text="No upcoming foreclosures loaded yet. Paste trustee sale notices into data/notices.txt and redeploy." />}>
+      <Datagrid rowClick="show" bulkActionButtons={false}>
+        <FunctionField label="Property" sortBy="street" render={r => <Address r={r} />} />
+        <FunctionField label="Auction" sortBy="saleDate" render={r => <Stack sx={{ alignItems: 'flex-start' }} spacing={0.5}>
+          <Typography variant="body2" fontWeight={600}>{fmtDate(r.saleDate)}</Typography><SaleChip days={r.daysToSale} /></Stack>} />
+        <FunctionField label="Unpaid balance" sortBy="unpaidBalance" render={r => <b>{usd(r.unpaidBalance)}</b>} />
+        <TextField source="trustee" emptyText="—" />
+        <TextField source="owner" label="Borrower / owner" emptyText="—" />
+        <FunctionField label="Contact" render={r => <CallButton r={r} />} />
+      </Datagrid>
+    </List>
+  </Box>
+);
+const EmptyState = ({ text }) => (
+  <Card sx={{ p: 6, textAlign: 'center', mt: 2 }}><Typography variant="h6" gutterBottom>Nothing here yet</Typography>
+    <Typography variant="body2" color={C.sub}>{text}</Typography></Card>
+);
+
+/* ---------- record page ---------- */
+const Field = ({ label, children }) => (
+  <Box sx={{ py: 1.25 }}><Typography variant="caption" color={C.mute} fontWeight={600} sx={{ textTransform: 'uppercase', letterSpacing: '.04em' }}>{label}</Typography>
+    <Typography variant="body2" fontWeight={550} component="div">{children ?? '—'}</Typography></Box>
+);
+const Detail = () => {
+  const r = useRecordContext(); if (!r) return null;
+  const fc = r.type === 'Foreclosure';
   return (
-    <div style={{ paddingTop: 16 }}>
-      <Title title={`${LABEL} map`} />
-      <p>{data.length.toLocaleString()} records within 30 miles of Downey (LA County only).
-        {!data.length && ' No data yet: run "npm run data".'}</p>
-      <MapContainer center={[33.9401, -118.1332]} zoom={10} preferCanvas style={{ height: '75vh' }}>
-        <TileLayer url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" attribution="&copy; OpenStreetMap contributors" />
-        {shown.map(r => (
-          <CircleMarker key={r.id} center={[r.lat, r.lon]} radius={4}
-            color={r.type === 'Industrial' ? '#6a1b9a' : r.type === 'Vacant land' ? '#2e7d32' : '#c62828'}>
-            <Popup><b>{r.address}</b><br />{r.type}<br /><Link to={`/properties/${r.id}/show`}>Open record</Link></Popup>
-          </CircleMarker>
-        ))}
-      </MapContainer>
-    </div>
+    <Grid container spacing={3} sx={{ mt: 0 }}>
+      <Grid size={{ xs: 12, md: 8 }}>
+        <Card><CardContent sx={{ p: 3 }}>
+          <Stack direction="row" spacing={1} sx={{ mb: 1 }}><TypeChip type={r.type} />{fc && <SaleChip days={r.daysToSale} />}</Stack>
+          <Typography variant="h5">{r.street || r.address}</Typography>
+          <Typography color={C.sub}>{[r.city, 'CA', r.zip].filter(Boolean).join(' ')}{r.miles != null && ` · ${r.miles} miles from Downey`}</Typography>
+          <Divider sx={{ my: 2 }} />
+          <Grid container columnSpacing={3}>
+            {fc && <><Grid size={{ xs: 6, sm: 4 }}><Field label="Auction date">{fmtDate(r.saleDate)}</Field></Grid>
+              <Grid size={{ xs: 6, sm: 4 }}><Field label="Unpaid balance">{usd(r.unpaidBalance)}</Field></Grid>
+              <Grid size={{ xs: 6, sm: 4 }}><Field label="Trustee">{r.trustee || '—'}</Field></Grid></>}
+            <Grid size={{ xs: 6, sm: 4 }}><Field label="Use">{r.use || r.type}</Field></Grid>
+            <Grid size={{ xs: 6, sm: 4 }}><Field label="Units">{r.units ?? '—'}</Field></Grid>
+            <Grid size={{ xs: 6, sm: 4 }}><Field label="Building sq ft">{r.sqft?.toLocaleString() ?? '—'}</Field></Grid>
+            <Grid size={{ xs: 6, sm: 4 }}><Field label="Year built">{r.yearBuilt ?? '—'}</Field></Grid>
+            <Grid size={{ xs: 6, sm: 4 }}><Field label="Land value">{usd(r.landValue)}</Field></Grid>
+            <Grid size={{ xs: 6, sm: 4 }}><Field label="Building value">{usd(r.improvementValue)}</Field></Grid>
+            <Grid size={{ xs: 6, sm: 4 }}><Field label="Parcel number">{r.apn || r.id}</Field></Grid>
+          </Grid>
+        </CardContent></Card>
+      </Grid>
+      <Grid size={{ xs: 12, md: 4 }}>
+        <Card><CardContent sx={{ p: 3 }}>
+          <Typography variant="h6" gutterBottom>Contact</Typography>
+          <Field label={fc ? 'Borrower / owner' : 'Owner'}>{r.owner || 'Not found yet'}</Field>
+          <Stack spacing={1} sx={{ mt: 1 }}>
+            {r.phones?.length ? r.phones.map((n, i) => (
+              <Box key={i} sx={{ p: 1.5, border: `1px solid ${C.line}`, borderRadius: 2, opacity: n.doNotCall ? 0.6 : 1 }}>
+                <Stack sx={{ justifyContent: 'space-between', alignItems: 'center' }} direction="row">
+                  <Box sx={{ minWidth: 0, mr: 1 }}><Typography fontWeight={650}>{fmtPhone(n.number)}</Typography>
+                    <Typography variant="caption" color={C.sub}>{[n.type, n.name].filter(Boolean).join(' · ')}</Typography></Box>
+                  {n.doNotCall ? <Chip size="small" label="Do not call" sx={{ color: C.red, bgcolor: C.redSoft }} />
+                    : <Button size="small" variant="contained" href={`tel:${n.number}`}>Call</Button>}
+                </Stack>
+              </Box>
+            )) : <Typography variant="body2" color={C.mute}>No phone numbers found yet.</Typography>}
+          </Stack>
+          {r.phoneSource && <Typography variant="caption" color={C.mute} sx={{ display: 'block', mt: 2 }}>Source: {r.phoneSource}. Check numbers before calling.</Typography>}
+        </CardContent></Card>
+      </Grid>
+    </Grid>
+  );
+};
+const RecordShow = () => <Show actions={false} component="div"><Detail /></Show>;
+
+/* ---------- dashboard ---------- */
+const Kpi = ({ label, value, sub, color = C.ink }) => (
+  <Card sx={{ height: '100%' }}><CardContent sx={{ p: 2.5 }}>
+    <Typography variant="caption" color={C.sub} fontWeight={600}>{label}</Typography>
+    <Typography variant="h4" sx={{ color, my: 0.5 }}>{value}</Typography>
+    <Typography variant="caption" color={C.mute}>{sub}</Typography>
+  </CardContent></Card>
+);
+const Dashboard = ({ props, fcs }) => {
+  const createPath = useCreatePath();
+  const all = useMemo(() => [...fcs, ...props], [props, fcs]);
+  const phones = all.filter(r => r.hasPhone).length;
+  const soon = fcs.filter(r => r.daysToSale <= 14).length;
+  const upcoming = [...fcs].sort((a, b) => a.saleDate.localeCompare(b.saleDate)).slice(0, 6);
+  return (
+    <Box>
+      <Title title="Overview" />
+      <Box sx={{ mb: 3 }}><Typography variant="h4">Good {new Date().getHours() < 12 ? 'morning' : 'afternoon'}</Typography>
+        <Typography color={C.sub}>Leads within 30 miles of Downey, CA.</Typography></Box>
+      <Grid container spacing={2} sx={{ mb: 3 }}>
+        <Grid size={{ xs: 6, md: 3 }}><Kpi label="Foreclosures" value={fcs.length} sub="Upcoming trustee sales" color={C.red} /></Grid>
+        <Grid size={{ xs: 6, md: 3 }}><Kpi label="Auctions in 14 days" value={soon} sub="Act on these first" color={C.amber} /></Grid>
+        <Grid size={{ xs: 6, md: 3 }}><Kpi label={PROP_LABEL} value={props.length.toLocaleString()} sub="Assessor records" /></Grid>
+        <Grid size={{ xs: 6, md: 3 }}><Kpi label="With a phone number" value={phones.toLocaleString()} sub="Ready to call" color={C.green} /></Grid>
+      </Grid>
+      <Grid container spacing={2}>
+        <Grid size={{ xs: 12, lg: 8 }}>
+          <Card sx={{ overflow: 'hidden' }}>
+            <Box sx={{ px: 2.5, py: 2, display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
+              <Typography variant="h6" sx={{ mr: 'auto' }}>Map</Typography>
+              {Object.entries(TYPE).map(([t, [c]]) => <Stack sx={{ alignItems: 'center' }} key={t} direction="row" spacing={0.75}>
+                <Box sx={{ width: 9, height: 9, borderRadius: '50%', bgcolor: c }} /><Typography variant="caption" color={C.sub}>{t}</Typography></Stack>)}
+            </Box>
+            <MapContainer center={[33.9401, -118.1332]} zoom={12} minZoom={9} preferCanvas style={{ height: 520 }} scrollWheelZoom={false}>
+              <LayersControl position="topright">
+                <LayersControl.BaseLayer checked name="Map">
+                  <LayerGroup>
+                    <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}" maxZoom={16}
+                      attribution="Tiles &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors" />
+                    <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}" maxZoom={16} />
+                  </LayerGroup>
+                </LayersControl.BaseLayer>
+                <LayersControl.BaseLayer name="Satellite">
+                  <LayerGroup>
+                    <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}" maxZoom={19}
+                      attribution="Tiles &copy; Esri, Maxar, Earthstar Geographics" />
+                    <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}" maxZoom={19} />
+                  </LayerGroup>
+                </LayersControl.BaseLayer>
+              </LayersControl>
+              {all.filter(r => r.lat).map(r => {
+                const fc = r.type === 'Foreclosure';
+                return (
+                  <CircleMarker key={r.type + r.id} center={[r.lat, r.lon]} radius={fc ? 7 : 4}
+                    pathOptions={{ color: '#fff', weight: 1, fillColor: (TYPE[r.type] || [C.sub])[0], fillOpacity: 0.9 }}>
+                    <Popup><b>{r.street || r.address}</b><br />{r.type}{r.phone && <> · {fmtPhone(r.phone)}</>}<br />
+                      <Link to={createPath({ resource: fc ? 'foreclosures' : 'properties', id: r.id, type: 'show' })}>Open record</Link></Popup>
+                  </CircleMarker>
+                );
+              })}
+            </MapContainer>
+          </Card>
+        </Grid>
+        <Grid size={{ xs: 12, lg: 4 }}>
+          <Card sx={{ height: '100%' }}><CardContent sx={{ p: 2.5 }}>
+            <Typography variant="h6" gutterBottom>Next auctions</Typography>
+            {!upcoming.length && <Typography variant="body2" color={C.mute}>No upcoming foreclosures loaded yet.</Typography>}
+            <Stack divider={<Divider />}>
+              {upcoming.map(r => (
+                <Box key={r.id} component={Link} to={createPath({ resource: 'foreclosures', id: r.id, type: 'show' })}
+                  sx={{ py: 1.5, display: 'flex', gap: 1.5, alignItems: 'center', textDecoration: 'none', color: 'inherit' }}>
+                  <Avatar variant="rounded" sx={{ bgcolor: C.redSoft, color: C.red, width: 44, height: 44, fontSize: 12, fontWeight: 700, lineHeight: 1.1, textAlign: 'center' }}>
+                    {new Date(`${r.saleDate}T12:00`).toLocaleDateString('en-US', { month: 'short' })}<br />{Number(r.saleDate.slice(8))}</Avatar>
+                  <Box sx={{ minWidth: 0, flex: 1 }}><Typography variant="body2" fontWeight={600} noWrap>{r.street}</Typography>
+                    <Typography variant="caption" color={C.sub}>{r.city} · {usd(r.unpaidBalance)} owed</Typography></Box>
+                  {r.hasPhone && <Chip size="small" label="Phone" sx={{ color: C.green, bgcolor: C.greenSoft }} />}
+                </Box>
+              ))}
+            </Stack>
+          </CardContent></Card>
+        </Grid>
+      </Grid>
+    </Box>
   );
 };
 
-const AppMenu = () => (
-  <Menu><Menu.Item to="/" primaryText="Map" /><Menu.ResourceItem name="properties" /></Menu>
+/* ---------- shell ---------- */
+const Brand = () => (
+  <Stack sx={{ alignItems: 'center' }} direction="row" spacing={1.25} sx={{ flex: 1 }}>
+    <Box sx={{ width: 28, height: 28, borderRadius: 1.5, bgcolor: C.ink, color: '#fff', display: 'grid', placeItems: 'center', fontWeight: 800, fontSize: 14 }}>L</Box>
+    <Typography fontWeight={750} letterSpacing="-0.01em">Leads</Typography>
+  </Stack>
 );
-const AppLayout = props => <Layout {...props} menu={AppMenu} />;
+const AppMenu = () => (
+  <Menu>
+    <Menu.DashboardItem primaryText="Overview" />
+    <Menu.ResourceItem name="foreclosures" />
+    <Menu.ResourceItem name="properties" />
+  </Menu>
+);
+const AppLayout = ({ children }) => (
+  <Layout menu={AppMenu} appBar={() => <AppBar color="inherit" userMenu={false}><Brand /></AppBar>}>{children}</Layout>
+);
 
 export default function App() {
   const [state, setState] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => {
-    fetch(`/data/${DATASET}.json`).then(r => r.json())
-      .then(data => setState({ data, provider: fakeDataProvider({ properties: data }) }))
+    const get = f => fetch(`/data/${f}.json`).then(r => r.ok ? r.json() : []).catch(() => []);
+    Promise.all([get(LAND ? 'land' : 'investor'), get('foreclosures')])
+      .then(([props, fcs]) => setState({ props, fcs, provider: fakeDataProvider({ properties: props, foreclosures: fcs }) }))
       .catch(e => setError(String(e)));
   }, []);
   if (error) return <p>Could not load data: {error}</p>;
-  if (!state) return <p>Loading…</p>;
+  if (!state) return <Box sx={{ p: 6, fontFamily: 'system-ui', color: C.sub }}>Loading leads…</Box>;
+  const anyP = state.props.some(r => r.hasPhone), anyF = state.fcs.some(r => r.hasPhone);
   return (
-    <Admin title={LABEL} dataProvider={state.provider} layout={AppLayout} dashboard={() => <MapPage data={state.data} />}>
-      <Resource name="properties" options={{ label: LABEL }} list={PropertyList} show={PropertyShow} />
+    <Admin title="Leads" theme={theme} dataProvider={state.provider} layout={AppLayout} disableTelemetry
+      dashboard={() => <Dashboard props={state.props} fcs={state.fcs} />}>
+      <Resource name="foreclosures" options={{ label: 'Foreclosures' }} list={() => <ForeclosureList anyPhones={anyF} />} show={RecordShow} />
+      <Resource name="properties" options={{ label: PROP_LABEL }} list={() => <PropertyList anyPhones={anyP} />} show={RecordShow} />
     </Admin>
   );
 }
