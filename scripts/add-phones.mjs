@@ -17,8 +17,18 @@ if (!APP_PASSWORD) {
 const files = ['public/data/foreclosures.json', 'public/data/land.json'];
 const sets = await Promise.all(files.map(f => readFile(f, 'utf8').then(JSON.parse).catch(() => [])));
 sets.forEach((rows, i) => rows.forEach(r => { r._key = `${i ? 'p' : 'f'}:${r.id}`; }));
-const targets = sets.flatMap(rows => rows.filter(r => (r.type === 'Foreclosure' || r.distressed) && /^[1-9]/.test(r.street || '') && r.city)
-  .sort((a, b) => (a.miles ?? 99) - (b.miles ?? 99))).slice(0, limit);
+// PRIORITY (only spend credits on leads that can turn into a deal):
+//  1. upcoming auctions, soonest first   2. postponed auctions (likely still available)
+//  3. distressed land in default 5+ years   Never: investor parcels, sold, non-home uses.
+const NON_HOME = /institutional|commercial|industrial|vacant|church|school/i;
+const rank = r => r.type === 'Foreclosure'
+  ? (r.daysToSale >= 0 ? 0 : /postponed/i.test(r.status || '') ? 1 : 9)
+  : r.distressed && r.powerToSell ? 2 : 9;
+const targets = sets.flat()
+  .filter(r => /^[1-9]/.test(r.street || '') && r.city && rank(r) < 9 && !(r.type === 'Foreclosure' && NON_HOME.test(r.use || '')))
+  .sort((a, b) => rank(a) - rank(b) || (a.daysToSale ?? 0) - (b.daysToSale ?? 0) || (a.miles ?? 99) - (b.miles ?? 99))
+  .slice(0, limit);
+console.log(`Phone targets: ${targets.length} (limit ${limit})`);
 
 const cache = await readFile(CACHE, 'utf8').then(JSON.parse).catch(() => ({}));
 const pending = key ? targets.filter(r => !(r._key in cache)) : [];

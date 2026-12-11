@@ -34,4 +34,4 @@ Notes
 - Flag: in default 5+ years = eligible for the county tax sale.
 - DROP: plain vacant land with taxes paid.
 
-**Phone numbers** (Tracerfy): only foreclosures and distressed land. Never plain investor parcels.
+**Phone numbers** (Tracerfy, owner fallback): 1) upcoming auctions soonest first, 2) postponed auctions, 3) land 5+ years tax-defaulted. Never investor parcels, sold, or non-home uses. Business contacts (trustee, listing agent) come first when available.
