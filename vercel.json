@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
-  "buildCommand": "npm run data && node scripts/scrape-notices.mjs; node scripts/parse-notices.mjs && node scripts/add-phones.mjs && npm run build",
+  "buildCommand": "npm run data && node scripts/parse-notices.mjs && node scripts/add-phones.mjs && npm run build",
   "outputDirectory": "dist"
 }

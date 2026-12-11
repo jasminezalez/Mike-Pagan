@@ -53,6 +53,25 @@ for (const b of blocks) {
     lat, lon, miles: dist, owner: trustor, phone: '', phones: [], hasPhone: false, phoneSource: '',
   });
 }
+// Pre-extracted notices (data/notices.json), scraped from capublicnotice.com
+const pre = JSON.parse((await read('data/notices.json')) || '[]');
+for (const n of pre) {
+  if (!n.saleDate || n.saleDate < today) continue;
+  const ain = (n.apn || '').replace(/\D/g, '');
+  const p = n.county === 'Los Angeles' ? await parcel(ain) : null;
+  const lat = Number(p?.CENTER_LAT) || null, lon = Number(p?.CENTER_LON) || null;
+  const dist = lat ? miles(lat, lon) : null;
+  if (dist !== null && dist > 30) continue;
+  out.push({
+    id: n.ts || ain || n.src, type: 'Foreclosure', address: `${n.street}, ${n.city} CA ${n.zip}`,
+    street: n.street.toUpperCase(), city: n.city.toUpperCase(), zip: n.zip, county: n.county, apn: n.apn,
+    saleDate: n.saleDate, daysToSale: Math.round((new Date(n.saleDate) - new Date(today)) / 864e5),
+    unpaidBalance: n.unpaidBalance, trustee: n.trustee, trustor: n.trustor, source: n.source,
+    use: p?.UseDescription || '', units: p?.Units1 || null, yearBuilt: Number(p?.YearBuilt1) || null,
+    sqft: p?.SQFTmain1 || null, landValue: p?.Roll_LandValue ?? null, improvementValue: p?.Roll_ImpValue ?? null,
+    lat, lon, miles: dist, owner: n.trustor, phone: '', phones: [], hasPhone: false, phoneSource: '',
+  });
+}
 const uniq = [...new Map(out.map(r => [r.id, r])).values()];
 await writeFile('public/data/foreclosures.json', JSON.stringify(uniq));
 console.log(`Foreclosures: ${uniq.length} upcoming saved from ${blocks.length} notices`);

@@ -118,6 +118,7 @@ const Detail = () => {
             <Grid size={{ xs: 6, sm: 4 }}><Field label="Land value">{usd(r.landValue)}</Field></Grid>
             <Grid size={{ xs: 6, sm: 4 }}><Field label="Building value">{usd(r.improvementValue)}</Field></Grid>
             <Grid size={{ xs: 6, sm: 4 }}><Field label="Parcel number">{r.apn || r.id}</Field></Grid>
+            {r.source && <Grid size={{ xs: 12 }}><Field label="Source"><a href={r.source} target="_blank" rel="noreferrer">Read the published notice</a></Field></Grid>}
           </Grid>
         </CardContent></Card>
       </Grid>
