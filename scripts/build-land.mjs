@@ -8,7 +8,8 @@ const miles = (lat, lon) => { const r = Math.PI / 180, a = Math.sin((lat - DOWNE
 const lines = (await readFile('data/land-distressed.psv', 'utf8').catch(() => '')).split('\n').filter(l => l.trim() && !l.startsWith('#'));
 const thisYear = new Date().getFullYear();
 const rows = lines.map(l => {
-  const [ain, taxYear, use, lot, land, lat, lon, street, city, zip] = l.split('|');
+  const [ain, taxYear, lot, land, lat, lon, street, c, zip] = l.split('|');
+  const use = 'Vacant land', city = c === 'LA' ? 'LOS ANGELES' : c;
   const la = Number(lat) || null, lo = Number(lon) || null, yrs = taxYear ? thisYear - Number(taxYear) : null;
   return { id: ain, apn: `${ain.slice(0, 4)}-${ain.slice(4, 7)}-${ain.slice(7)}`, type: 'Vacant land', distressed: true,
     distress: `Property taxes in default since ${taxYear}`, taxDefaultYear: Number(taxYear) || null, yearsInDefault: yrs,
