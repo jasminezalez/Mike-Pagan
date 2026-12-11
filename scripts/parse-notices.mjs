@@ -4,7 +4,9 @@ import { readFile, writeFile } from 'node:fs/promises';
 
 const PARCELS = 'https://public.gis.lacounty.gov/public/rest/services/LACounty_Cache/LACounty_Parcel/MapServer/0/query';
 const DOWNEY = { lat: 33.9401, lon: -118.1332 };
-const text = (await readFile('data/notices.txt', 'utf8').catch(() => '')).split('\n').filter(l => !l.startsWith('#')).join('\n');
+const read = f => readFile(f, 'utf8').catch(() => '');
+const raw = (await read('data/notices.txt')) + '\n---\n' + (await read('data/notices-scraped.txt'));
+const text = raw.split('\n').filter(l => !l.startsWith('#')).join('\n');
 const blocks = text.split(/^\s*---\s*$/m).map(b => b.replace(/\s+/g, ' ').trim()).filter(b => b.length > 80);
 
 const pick = (b, ...res) => { for (const re of res) { const m = b.match(re); if (m) return m[1].trim(); } return ''; };
@@ -51,5 +53,6 @@ for (const b of blocks) {
     lat, lon, miles: dist, owner: trustor, phone: '', phones: [], hasPhone: false, phoneSource: '',
   });
 }
-await writeFile('public/data/foreclosures.json', JSON.stringify(out));
-console.log(`Foreclosures: ${out.length} upcoming saved from ${blocks.length} notices`);
+const uniq = [...new Map(out.map(r => [r.id, r])).values()];
+await writeFile('public/data/foreclosures.json', JSON.stringify(uniq));
+console.log(`Foreclosures: ${uniq.length} upcoming saved from ${blocks.length} notices`);
