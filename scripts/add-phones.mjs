@@ -7,8 +7,9 @@ const CACHE = 'node_modules/.cache/phones.json';
 
 const { TRACERFY_API_KEY: key, APP_PASSWORD, PHONE_LIMIT } = process.env;
 const limit = Number(PHONE_LIMIT || 0);
-if (!APP_PASSWORD) {
-  console.log('Phone lookup skipped (APP_PASSWORD not set).');
+// Site access is protected by Vercel's own Password Protection (not by the app).
+if (!key || !(limit > 0)) {
+  console.log('Phone lookup skipped (set TRACERFY_API_KEY and PHONE_LIMIT to run it).');
   process.exit(0);
 }
 
