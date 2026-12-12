@@ -18,7 +18,7 @@ Notes
 - Vercel Hobby is for non-commercial use.
 
 ## Password and phone numbers (Vercel environment variables)
-- Site access: use Vercel's Password Protection (Settings > Deployment Protection). The app has no password of its own.
+- Site access: set APP_PASSWORD in Vercel (Production). Any username works. If it is not set, the whole site, data files included, is locked.
 - `TRACERFY_API_KEY` and `PHONE_LIMIT`: optional phone lookup during each build. Every redeploy spends credits again.
 - Never commit data files that contain phone numbers. This repo is public.
 
