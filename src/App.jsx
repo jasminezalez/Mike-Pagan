@@ -233,18 +233,24 @@ const Detail = () => {
 const RecordShow = () => <Show actions={false} component="div"><Detail /></Show>;
 
 /* ---------- dashboard ---------- */
-const Kpi = ({ label, value, sub, color = C.ink }) => (
-  <Card sx={{ height: '100%' }}><CardContent sx={{ p: { xs: 1.75, sm: 2.5 }, '&:last-child': { pb: { xs: 1.75, sm: 2.5 } } }}>
+/* Opens a list with exactly these filters (an empty filter also turns off the list's default "Has phone number"). */
+const listLink = (resource, filter = {}, sort) => ({ pathname: `/${resource}`,
+  search: '?' + new URLSearchParams({ filter: JSON.stringify(filter), ...(sort && { sort: sort[0], order: sort[1] }) }) });
+const Kpi = ({ label, value, sub, color = C.ink, to }) => (
+  <Card sx={{ height: '100%' }}><CardActionArea component={Link} to={to} sx={{ height: '100%', '&:hover .kpi-go': { color: C.brand } }}><CardContent sx={{ p: { xs: 1.75, sm: 2.5 }, '&:last-child': { pb: { xs: 1.75, sm: 2.5 } } }}>
     <Typography variant="caption" color={C.sub} fontWeight={600}>{label}</Typography>
     <Typography variant="h4" sx={{ color, my: 0.5 }}>{value}</Typography>
-    <Typography variant="caption" color={C.mute}>{sub}</Typography>
-  </CardContent></Card>
+    <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between', alignItems: 'flex-end' }}>
+      <Typography variant="caption" color={C.mute}>{sub}</Typography>
+      <Typography className="kpi-go" aria-hidden sx={{ color: C.mute, fontSize: 20, lineHeight: 1 }}>›</Typography></Stack>
+  </CardContent></CardActionArea></Card>
 );
 const Dashboard = ({ props, fcs, land }) => {
   const createPath = useCreatePath();
   const all = useMemo(() => [...fcs, ...land, ...props], [props, fcs, land]);
   const leads = [...fcs, ...land];
   const phones = leads.filter(r => r.hasPhone).length;
+  const fcPhones = fcs.filter(r => r.hasPhone).length, landPhones = phones - fcPhones;
   const soon = fcs.filter(r => r.daysToSale >= 0 && r.daysToSale <= 14).length;
   const mobile = useMobile();
   const upcoming = fcs.filter(r => r.daysToSale >= 0).sort((a, b) => a.saleDate.localeCompare(b.saleDate)).slice(0, 6);
@@ -254,10 +260,12 @@ const Dashboard = ({ props, fcs, land }) => {
       <Box sx={{ mb: { xs: 2, md: 3 } }}><Typography variant="h4" sx={{ fontSize: { xs: 26, sm: 34 } }}>{greeting()}, {USER.first}</Typography>
         <Typography color={C.sub}>Here's what's on the board within {RADIUS} miles of Downey.</Typography></Box>
       <Grid container spacing={{ xs: 1.5, md: 2 }} sx={{ mb: { xs: 2, md: 3 } }}>
-        <Grid size={{ xs: 6, md: 3 }}><Kpi label="Foreclosures" value={fcs.length} sub={`${fcs.filter(r => r.daysToSale >= 0).length} upcoming · ${fcs.filter(r => r.daysToSale < 0).length} passed, not sold`} color={C.red} /></Grid>
-        <Grid size={{ xs: 6, md: 3 }}><Kpi label="Auctions in 14 days" value={soon} sub="Act on these first" color={C.amber} /></Grid>
-        <Grid size={{ xs: 6, md: 3 }}><Kpi label="Distressed land" value={land.length.toLocaleString()} sub="Vacant, taxes in default" color={C.green} /></Grid>
-        <Grid size={{ xs: 6, md: 3 }}><Kpi label="Leads with a phone" value={phones.toLocaleString()} sub="Foreclosures + distressed land" color={C.brand} /></Grid>
+        <Grid size={{ xs: 6, md: 3 }}><Kpi label="Foreclosures" value={fcs.length} sub={`${fcs.filter(r => r.daysToSale >= 0).length} upcoming · ${fcs.filter(r => r.daysToSale < 0).length} passed, not sold`} color={C.red} to={listLink('foreclosures')} /></Grid>
+        <Grid size={{ xs: 6, md: 3 }}><Kpi label="Auctions in 14 days" value={soon} sub="Act on these first" color={C.amber}
+          to={listLink('foreclosures', { status: 'Upcoming auction', daysToSale_lte: 14 }, ['daysToSale', 'ASC'])} /></Grid>
+        <Grid size={{ xs: 6, md: 3 }}><Kpi label="Distressed land" value={land.length.toLocaleString()} sub="Vacant, taxes in default" color={C.green} to={listLink('land')} /></Grid>
+        <Grid size={{ xs: 6, md: 3 }}><Kpi label="Leads with a phone" value={phones.toLocaleString()} sub={`${fcPhones.toLocaleString()} foreclosures · ${landPhones.toLocaleString()} land`} color={C.brand}
+          to={listLink(fcPhones || !landPhones ? 'foreclosures' : 'land', { hasPhone: true })} /></Grid>
       </Grid>
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, lg: 8 }} sx={{ order: { xs: 2, lg: 1 } }}>
