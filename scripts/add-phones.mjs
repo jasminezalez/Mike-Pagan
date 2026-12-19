@@ -1,5 +1,7 @@
-// Looks up owner phones with Tracerfy during the build. Costs credits on EVERY run.
-// Needs TRACERFY_API_KEY, APP_PASSWORD and PHONE_LIMIT (max properties to look up).
+// Puts saved owner phones back on the data, and looks up new ones with Tracerfy when allowed.
+// Saved numbers are always applied. New lookups (which cost credits) run only when
+// TRACERFY_API_KEY is set and PHONE_LIMIT is above 0. Set PHONE_LIMIT=0 to keep the
+// numbers you have without spending anything.
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 
 // Past results are kept in Vercel's build cache so redeploys don't pay twice (best effort)
@@ -7,11 +9,8 @@ const CACHE = 'node_modules/.cache/phones.json';
 
 const { TRACERFY_API_KEY: key, APP_PASSWORD, PHONE_LIMIT } = process.env;
 const limit = Number(PHONE_LIMIT || 0);
-// Site access is protected by Vercel's own Password Protection (not by the app).
-if (!key || !(limit > 0)) {
-  console.log('Phone lookup skipped (set TRACERFY_API_KEY and PHONE_LIMIT to run it).');
-  process.exit(0);
-}
+const lookup = Boolean(key) && limit > 0;
+if (!lookup) console.log('New phone lookups off (PHONE_LIMIT is 0 or TRACERFY_API_KEY is unset). Applying saved numbers only.');
 
 // Foreclosures get looked up first, then investor properties (or land), up to PHONE_LIMIT in total
 // RULES: phones only for foreclosures (upcoming or likely postponed) and distressed land. Never plain parcels.
@@ -29,10 +28,10 @@ const targets = sets.flat()
   .filter(r => /^[1-9]/.test(r.street || '') && r.city && rank(r) < 9 && !(r.type === 'Foreclosure' && NON_HOME.test(r.use || '')))
   .sort((a, b) => rank(a) - rank(b) || (a.daysToSale ?? 0) - (b.daysToSale ?? 0) || (a.miles ?? 99) - (b.miles ?? 99))
   .slice(0, limit);
-console.log(`Phone targets: ${targets.length} (limit ${limit})`);
+if (lookup) console.log(`Phone targets: ${targets.length} (limit ${limit})`);
 
 const cache = await readFile(CACHE, 'utf8').then(JSON.parse).catch(() => ({}));
-const pending = key ? targets.filter(r => !(r._key in cache)) : [];
+const pending = lookup ? targets.filter(r => !(r._key in cache)) : [];
 
 let tried = 0, hits = 0, callable = 0, credits = 0;
 for (const r of pending) {
@@ -69,5 +68,7 @@ for (const [i, rows] of sets.entries()) {
 }
 await mkdir('node_modules/.cache', { recursive: true });
 await writeFile(CACHE, JSON.stringify(cache));
-console.log(`Saved lookups on file: ${Object.keys(cache).length}`);
+const applied = sets.flat().filter(r => r.hasPhone).length;
+console.log(`Saved lookups on file: ${Object.keys(cache).length}. Leads with a callable number: ${applied}`);
+if (!Object.keys(cache).length) console.log('No saved phone numbers found in the build cache.');
 console.log(`Phones: ${tried} looked up, ${hits} matched, ${callable} with a callable number, ${credits} credits used`);
