@@ -19,7 +19,8 @@ Notes
 
 ## Password and phone numbers (Vercel environment variables)
 - Site access: set APP_PASSWORD in Vercel (Production). Any username works. If it is not set, the whole site, data files included, is locked.
-- `TRACERFY_API_KEY` and `PHONE_LIMIT`: optional phone lookup during each build. Every redeploy spends credits again.
+- `TRACERFY_API_KEY` and `PHONE_LIMIT`: optional phone lookup during the build. Numbers already found are saved in Vercel's build cache and put back on every build. Lookups for leads not yet looked up run only when `PHONE_LIMIT` is above 0 (it caps how many new ones, and each costs credits). Set `PHONE_LIMIT=0` to keep the saved numbers without spending credits.
+- The saved numbers live only in Vercel's build cache. Redeploying with "Use existing Build Cache" unticked, or clearing the cache, loses them and they must be looked up again.
 - Never commit data files that contain phone numbers. This repo is public.
 
 ## Data rules (what the app keeps)
