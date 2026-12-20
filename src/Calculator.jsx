@@ -22,6 +22,19 @@ const CHECKS = [
   ['electrical', 'Electrical inspection'], ['vacant', 'Delivered vacant'],
 ];
 
+// Quick links to look the property up elsewhere. Links only: nothing is fetched or scraped.
+// Redfin has no public address-search link, so its button runs a web search limited to redfin.com.
+const research = r => {
+  if (!r?.street) return [];
+  const full = [r.street, r.city, 'CA', r.zip].filter(Boolean).join(' ');
+  const slug = full.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return [
+    ['Zillow', `https://www.zillow.com/homes/${slug}_rb/`],
+    ['Redfin', `https://www.google.com/search?q=${encodeURIComponent(`${full} site:redfin.com`)}`],
+    r.zip && ['Recent sales nearby', `https://www.redfin.com/zipcode/${r.zip}/filter/include=sold-6mo`],
+  ].filter(Boolean);
+};
+
 const defaults = r => ({
   sqft: r?.sqft ?? '', beds: r?.beds ?? '', baths: r?.baths ?? '', lot: r?.lotSqft ?? '',
   price: r?.unpaidBalance ? String(Math.round(r.unpaidBalance / 1000) * 1000) : '', arv: '', rehab: '', months: '6', target: '50000',
@@ -86,9 +99,13 @@ export default function Calculator() {
     if (isPending) return;
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(key)); } catch { /* storage unavailable */ }
-    setS({ ...defaults(r), ...saved });
-  }, [isPending, key]);
-  useEffect(() => { if (s) try { localStorage.setItem(key, JSON.stringify(s)); } catch { /* ignore */ } }, [s, key]);
+    const merged = { ...defaults(r), ...saved };
+    // County facts fill any blank saved field (e.g. beds/baths added to the data later)
+    for (const k of ['sqft', 'beds', 'baths', 'lot']) if (!has(merged[k])) merged[k] = defaults(r)[k];
+    setS({ ...merged, _key: key });
+  }, [isPending, key, r?.id]);
+  // Save only state that belongs to this property (the page can switch properties without remounting)
+  useEffect(() => { if (s?._key === key) try { const { _key, ...v } = s; localStorage.setItem(key, JSON.stringify(v)); } catch { /* ignore */ } }, [s, key]);
 
   const set = k => v => setS(p => ({ ...p, [k]: v }));
   const setItem = k => v => setS(p => ({ ...p, items: { ...p.items, [k]: v } }));
@@ -105,9 +122,9 @@ export default function Calculator() {
   }, [s, rehab, ready]);
   const steps = ready ? [-4, -3, -2, -1, 0, 1, 2, 3, 4].map(k => price + k * 25000).filter(p => p > 0) : [];
 
-  if (isPending || !s) return <Box sx={{ p: 4, color: C.sub }}>Loading…</Box>;
+  if (isPending || !s || s._key !== key) return <Box sx={{ p: 4, color: C.sub }}>Loading…</Box>;
   if (!r) return <Box sx={{ p: 4 }}>Property not found.</Box>;
-  const reset = () => { if (window.confirm('Clear everything you entered for this property?')) setS(defaults(r)); };
+  const reset = () => { if (window.confirm('Clear everything you entered for this property?')) setS({ ...defaults(r), _key: key }); };
   const place = [r.city, 'CA', r.zip].filter(Boolean).join(' ');
 
   return (
@@ -119,6 +136,10 @@ export default function Calculator() {
           <Typography variant="h5" sx={{ wordBreak: 'break-word' }}>{r.street || r.address}</Typography>
           <Typography color={C.sub}>{place}{r.type && ` · ${r.type}`}</Typography>
           <Link to={createPath({ resource, id, type: 'show' })} style={{ fontSize: 14 }}>Open the property record</Link>
+          {research(r).length > 0 && <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', gap: 1, mt: 1.5 }}>
+            {research(r).map(([label, href]) => <Button key={label} size="small" variant="outlined" href={href} target="_blank" rel="noreferrer"
+              sx={{ py: 0.75, bgcolor: '#fff' }}>{label} ↗</Button>)}
+          </Stack>}
         </Box>
         <Button variant="outlined" color="inherit" onClick={reset} sx={{ borderColor: C.line }}>Reset</Button>
       </Stack>

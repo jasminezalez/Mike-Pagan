@@ -209,6 +209,7 @@ const Detail = () => {
             {r.lotSqft && <Grid size={{ xs: 6, sm: 4 }}><Field label="Lot size">{r.lotSqft.toLocaleString()} sq ft ({r.acres} ac)</Field></Grid>}
             <Grid size={{ xs: 6, sm: 4 }}><Field label="Use">{r.use || r.type}</Field></Grid>
             <Grid size={{ xs: 6, sm: 4 }}><Field label="Units">{r.units ?? '—'}</Field></Grid>
+            <Grid size={{ xs: 6, sm: 4 }}><Field label="Beds / baths">{r.beds || r.baths ? `${r.beds ?? '—'} / ${r.baths ?? '—'}` : '—'}</Field></Grid>
             <Grid size={{ xs: 6, sm: 4 }}><Field label="Building sq ft">{r.sqft?.toLocaleString() ?? '—'}</Field></Grid>
             <Grid size={{ xs: 6, sm: 4 }}><Field label="Year built">{r.yearBuilt ?? '—'}</Field></Grid>
             <Grid size={{ xs: 6, sm: 4 }}><Field label="Land value">{usd(r.landValue)}</Field></Grid>

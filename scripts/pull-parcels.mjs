@@ -1,8 +1,8 @@
 // Pulls real LA County parcel records (investor + land) within 30 miles of Downey into public/data/*.json
 // Run: npm run data   (MAX=5000 npm run data for more rows per group)
 import { writeFile } from 'node:fs/promises';
+import { queryParcels, facts } from './la-parcels.mjs';
 
-const URL = 'https://public.gis.lacounty.gov/public/rest/services/LACounty_Cache/LACounty_Parcel/MapServer/0/query';
 const DOWNEY = { x: -118.1332, y: 33.9401 };
 const MILES = 30;
 const MAX = Number(process.env.MAX || 2000);
@@ -17,17 +17,11 @@ const SETS = {
   // Vacant land is NOT pulled here: only distressed land is shown (see scripts/build-land.mjs)
 };
 
-async function query(where, extra) {
-  const body = new URLSearchParams({
-    where, f: 'json', geometry: `${DOWNEY.x},${DOWNEY.y}`, geometryType: 'esriGeometryPoint',
-    inSR: '4326', spatialRel: 'esriSpatialRelIntersects', distance: String(MILES),
-    units: 'esriSRUnit_StatuteMile', ...extra,
-  });
-  const res = await fetch(URL, { method: 'POST', body });
-  const json = await res.json();
-  if (!res.ok || json.error) throw new Error(JSON.stringify(json.error || res.status));
-  return json;
-}
+const query = (where, extra) => queryParcels({
+  where, geometry: `${DOWNEY.x},${DOWNEY.y}`, geometryType: 'esriGeometryPoint',
+  inSR: '4326', spatialRel: 'esriSpatialRelIntersects', distance: String(MILES),
+  units: 'esriSRUnit_StatuteMile', ...extra,
+});
 
 const miles = (lat, lon) => {
   const r = Math.PI / 180;
@@ -54,8 +48,7 @@ for (const [name, groups] of Object.entries(SETS)) {
         rows.set(p.AIN, {
           id: p.AIN, type, address: p.SitusFullAddress?.trim() || '(no street address)',
           street: p.SitusAddress?.trim() || '', city: (p.SitusCity || '').replace(/\s+CA\s*$/, '').trim(), zip: (p.SitusZIP || '').slice(0, 5),
-          use: p.UseDescription, yearBuilt: Number(p.YearBuilt1) || null, units: p.Units1 || null,
-          sqft: p.SQFTmain1 || null, landValue: p.Roll_LandValue, improvementValue: p.Roll_ImpValue,
+          ...facts(p),
           rollYear: p.Roll_Year, lat: lat || null, lon: lon || null,
           miles: lat && lon ? miles(lat, lon) : null,
           owner: '', phone: '', phones: [], hasPhone: false, phoneSource: '',
