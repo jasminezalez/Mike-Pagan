@@ -37,21 +37,8 @@ Notes
 
 **Phone numbers** (Tracerfy, owner fallback): 1) upcoming auctions soonest first, 2) postponed auctions, 3) land 5+ years tax-defaulted. Never investor parcels, sold, or non-home uses. Business contacts (trustee, listing agent) come first when available.
 
-## Fix and flip calculator
-Tap any property's address (or "Fix and flip calculator" on its record) to open it. Entries are saved in that phone's browser per property until Reset. Zillow, Redfin and "Recent sales nearby" buttons open those sites in a new tab. They are links only: nothing is fetched or scraped. Redfin has no public address-search link, so its button runs a web search limited to redfin.com.
 
-## Property facts (LA County Assessor)
-`scripts/la-parcels.mjs` is the one place that talks to the county's free parcel service (no key). Both `pull-parcels.mjs` and `parse-notices.mjs` use it. Records get use, units, year built, square feet, land and building value and, when the county service returns them, beds (`Bedrooms1`) and baths (`Bathrooms1`). If the service ever rejects those two fields, the build logs one line and carries on without them. Lot size is only in the distressed land list for now.
-
-## Sold comps: options (none added yet)
-- **LA County Assessor recent sales (free):** the Assessor's map has a "Recent Sales Parcels" layer. Its prices are approximate on purpose: they are worked out from the transfer tax, and the last digits are scrambled. They are missing when the buyer kept the tax off the public record. Next step: confirm the sales layer's fields, then show nearby sales on the calculator.
-- **RentCast API:** value estimate plus comparable sales by address. Free developer plan of 50 requests a month; paid plans cost more.
-- **ATTOM, BatchData and similar:** full sales history and comps. Prices are quoted on request, often hundreds to thousands of dollars a month.
-- **MLS (CRMLS) data feed:** the most accurate, but needs a broker or agent MLS membership.
-
-## Nightly refresh (plan, not built)
-Every Vercel build already re-pulls county data and rebuilds the lists. A nightly refresh means:
-1. Make a Deploy Hook in Vercel (Project → Settings → Git → Deploy Hooks) and call it once a night, either from a Vercel Cron Job or a scheduled GitHub Action that POSTs to the hook URL (kept as a secret).
-2. Add `node scripts/scrape-notices.mjs` to the build command in `vercel.json` before `parse-notices.mjs`, so new trustee sale notices are picked up. It isn't in the build today, so check how long it takes first.
-3. Remember which notices were seen before, in the build cache the same way `add-phones.mjs` saves phone numbers, so the app can mark new foreclosures.
-4. Phone lookups then only run for new leads (saved numbers are reused), capped by `PHONE_LIMIT`.
+## More docs
+- `CLAUDE.md`: project context, deploy rules and how to test, for Claude sessions and developers.
+- `docs/calculator.md`: the fix and flip calculator and its formulas.
+- `docs/data-and-roadmap.md`: data sources, beds/baths and sold comps findings, and the nightly-fetch plan.
