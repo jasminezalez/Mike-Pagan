@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Admin, Resource, Layout, Menu, AppBar, TitlePortal, Title, List, Datagrid, TextField, NumberField,
   FunctionField, Show, TextInput, SelectInput, NumberInput, BooleanInput, TopToolbar, ExportButton,
-  FilterButton, Link, useRecordContext, useCreatePath, useListContext, useResourceContext, CustomRoutes } from 'react-admin';
-import { useLocation, useNavigate, Route } from 'react-router-dom';
-import Calculator from './Calculator';
+  FilterButton, Link, useRecordContext, useCreatePath, useListContext } from 'react-admin';
+import { useLocation, useNavigate } from 'react-router-dom';
 import fakeDataProvider from 'ra-data-fakerest';
 import { MapContainer, TileLayer, CircleMarker, Popup, LayersControl, LayerGroup } from 'react-leaflet';
 import { Box, Card, CardContent, Chip, Stack, Typography, Button, Divider, Grid, Avatar, Paper, BottomNavigation, BottomNavigationAction, CardActionArea, useMediaQuery } from '@mui/material';
@@ -34,19 +33,18 @@ const CallButton = ({ r, full }) => r.phone
   ? <Button size={full ? 'large' : 'small'} variant={full ? 'contained' : 'outlined'} fullWidth={full} href={`tel:${r.phone}`} onClick={e => e.stopPropagation()}
       sx={{ whiteSpace: 'nowrap', minWidth: 0, ...(full && { py: 1.25, fontSize: 16 }) }}>Call {fmtPhone(r.phone)}</Button>
   : <Typography variant="body2" color={C.mute}>No number yet</Typography>;
-/* Tapping an address opens the fix and flip calculator for that property. */
-const calcPath = (resource, id) => `/calc/${resource}/${encodeURIComponent(id)}`;
-const Address = ({ r, apn }) => {
-  const resource = useResourceContext();
-  return (
-    <Box sx={{ minWidth: { xs: 0, md: 200 } }}>
-      <Typography component={Link} to={calcPath(resource, r.id)} onClick={e => e.stopPropagation()} variant="body2" fontWeight={600}
-        sx={{ display: 'inline-block', py: 0.25, color: C.brand, textDecoration: 'underline', textDecorationColor: 'rgba(11,92,255,.35)', textUnderlineOffset: 3 }}>
-        {r.street || (apn ? r.apn : r.address)}</Typography>
-      <Typography variant="caption" color={C.sub} sx={{ display: 'block' }}>{[r.city, r.zip].filter(Boolean).join(' ') || (apn && `APN ${r.apn}`)}{r.miles != null && ` · ${r.miles} mi`}</Typography>
-    </Box>
-  );
-};
+/* Tapping an address opens a Google search for it in a new tab. */
+const googleUrl = r => `https://www.google.com/search?q=${encodeURIComponent([r.street, r.city, 'CA', r.zip].filter(Boolean).join(' '))}`;
+const AddressLink = ({ r, children, sx }) => r.street
+  ? <Typography component="a" href={googleUrl(r)} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}
+      sx={{ color: C.brand, textDecoration: 'underline', textDecorationColor: 'rgba(11,92,255,.35)', textUnderlineOffset: 3, ...sx }}>{children}</Typography>
+  : <Typography component="span" sx={sx}>{children}</Typography>;
+const Address = ({ r, apn }) => (
+  <Box sx={{ minWidth: { xs: 0, md: 200 } }}>
+    <AddressLink r={r} sx={{ display: 'inline-block', py: 0.25, fontSize: 'inherit', fontWeight: 600 }}>
+      <Typography variant="body2" component="span" fontWeight={600}>{r.street || (apn ? r.apn : r.address)}</Typography></AddressLink>
+    <Typography variant="caption" color={C.sub} sx={{ display: 'block' }}>{[r.city, r.zip].filter(Boolean).join(' ') || (apn && `APN ${r.apn}`)}{r.miles != null && ` · ${r.miles} mi`}</Typography></Box>
+);
 
 /* ---------- lists ---------- */
 const propFilters = [
@@ -188,17 +186,15 @@ const Field = ({ label, children }) => (
     <Typography variant="body2" fontWeight={550} component="div">{children ?? '—'}</Typography></Box>
 );
 const Detail = () => {
-  const r = useRecordContext(); const resource = useResourceContext(); if (!r) return null;
+  const r = useRecordContext(); if (!r) return null;
   const fc = r.type === 'Foreclosure';
   return (
     <Grid container spacing={{ xs: 2, md: 3 }} sx={{ mt: 0 }}>
       <Grid size={{ xs: 12, md: 8 }} sx={{ order: { xs: 2, md: 1 } }}>
         <Card><CardContent sx={{ p: { xs: 2, sm: 3 } }}>
           <Stack direction="row" spacing={1} useFlexGap sx={{ mb: 1, flexWrap: 'wrap' }}><TypeChip type={r.type} />{fc && <SaleChip days={r.daysToSale} status={r.status} />}</Stack>
-          <Typography variant="h5" component={Link} to={calcPath(resource, r.id)}
-            sx={{ display: 'block', wordBreak: 'break-word', color: 'inherit', textDecoration: 'underline', textDecorationColor: C.line, textUnderlineOffset: 5 }}>{r.street || r.address || r.apn}</Typography>
+          <Typography variant="h5" sx={{ wordBreak: 'break-word' }}><AddressLink r={r} sx={{ font: 'inherit', color: 'inherit' }}>{r.street || r.address}</AddressLink></Typography>
           <Typography color={C.sub}>{[r.city, 'CA', r.zip].filter(Boolean).join(' ')}{r.miles != null && ` · ${r.miles} miles from Downey`}</Typography>
-          <Button component={Link} to={calcPath(resource, r.id)} variant="outlined" sx={{ mt: 1.5, py: 1 }}>Fix and flip calculator</Button>
           <Divider sx={{ my: 2 }} />
           <Grid container columnSpacing={3}>
             {fc && <><Grid size={{ xs: 12 }}><Field label="Status">{r.status}</Field></Grid>
@@ -209,7 +205,6 @@ const Detail = () => {
             {r.lotSqft && <Grid size={{ xs: 6, sm: 4 }}><Field label="Lot size">{r.lotSqft.toLocaleString()} sq ft ({r.acres} ac)</Field></Grid>}
             <Grid size={{ xs: 6, sm: 4 }}><Field label="Use">{r.use || r.type}</Field></Grid>
             <Grid size={{ xs: 6, sm: 4 }}><Field label="Units">{r.units ?? '—'}</Field></Grid>
-            <Grid size={{ xs: 6, sm: 4 }}><Field label="Beds / baths">{r.beds || r.baths ? `${r.beds ?? '—'} / ${r.baths ?? '—'}` : '—'}</Field></Grid>
             <Grid size={{ xs: 6, sm: 4 }}><Field label="Building sq ft">{r.sqft?.toLocaleString() ?? '—'}</Field></Grid>
             <Grid size={{ xs: 6, sm: 4 }}><Field label="Year built">{r.yearBuilt ?? '—'}</Field></Grid>
             <Grid size={{ xs: 6, sm: 4 }}><Field label="Land value">{usd(r.landValue)}</Field></Grid>
@@ -364,8 +359,7 @@ const UserChip = () => (
 const TABS = [['/', 'Overview', '◎'], ['/foreclosures', 'Foreclosures', '⚑'], ['/land', 'Land', '▦'], ['/properties', 'Investor', '▤']];
 const BottomTabs = () => {
   const { pathname } = useLocation(); const navigate = useNavigate();
-  const path = pathname.replace(/^\/calc/, '');
-  const cur = TABS.findLastIndex(([p]) => p === '/' ? path === '/' : path.startsWith(p));
+  const cur = TABS.findLastIndex(([p]) => p === '/' ? pathname === '/' : pathname.startsWith(p));
   return (
     <Paper square sx={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 1200, borderTop: `1px solid ${C.line}`, pb: 'env(safe-area-inset-bottom)' }}>
       <BottomNavigation showLabels value={cur} onChange={(_, i) => navigate(TABS[i][0])} sx={{ height: 64 }}>
@@ -402,7 +396,6 @@ export default function App() {
       <Resource name="foreclosures" options={{ label: 'Foreclosures' }} list={() => <ForeclosureList anyPhones={anyF} />} show={RecordShow} />
       <Resource name="land" options={{ label: 'Distressed land' }} list={() => <LandList anyPhones={anyL} />} show={RecordShow} />
       <Resource name="properties" options={{ label: PROP_LABEL }} list={() => <PropertyList anyPhones={false} />} show={RecordShow} />
-      <CustomRoutes><Route path="/calc/:resource/:id" element={<Calculator />} /></CustomRoutes>
     </Admin>
   );
 }
