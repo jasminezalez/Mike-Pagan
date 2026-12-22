@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Admin, Resource, Layout, Menu, AppBar, TitlePortal, Title, List, Datagrid, TextField, NumberField,
   FunctionField, Show, TextInput, SelectInput, NumberInput, BooleanInput, TopToolbar, ExportButton,
-  FilterButton, Link, useRecordContext, useCreatePath, useListContext } from 'react-admin';
-import { useLocation, useNavigate } from 'react-router-dom';
+  FilterButton, Link, useRecordContext, useCreatePath, useListContext, useResourceContext, CustomRoutes } from 'react-admin';
+import { useLocation, useNavigate, Route } from 'react-router-dom';
+import Calculator from './Calculator';
 import fakeDataProvider from 'ra-data-fakerest';
 import { MapContainer, TileLayer, CircleMarker, Popup, LayersControl, LayerGroup } from 'react-leaflet';
 import { Box, Card, CardContent, Chip, Stack, Typography, Button, Divider, Grid, Avatar, Paper, BottomNavigation, BottomNavigationAction, CardActionArea, useMediaQuery } from '@mui/material';
@@ -33,10 +34,19 @@ const CallButton = ({ r, full }) => r.phone
   ? <Button size={full ? 'large' : 'small'} variant={full ? 'contained' : 'outlined'} fullWidth={full} href={`tel:${r.phone}`} onClick={e => e.stopPropagation()}
       sx={{ whiteSpace: 'nowrap', minWidth: 0, ...(full && { py: 1.25, fontSize: 16 }) }}>Call {fmtPhone(r.phone)}</Button>
   : <Typography variant="body2" color={C.mute}>No number yet</Typography>;
-const Address = ({ r }) => (
-  <Box sx={{ minWidth: { xs: 0, md: 200 } }}><Typography variant="body2" fontWeight={600}>{r.street || r.address}</Typography>
-    <Typography variant="caption" color={C.sub}>{[r.city, r.zip].filter(Boolean).join(' ')}{r.miles != null && ` · ${r.miles} mi`}</Typography></Box>
-);
+/* Tapping an address opens the fix and flip calculator for that property. */
+const calcPath = (resource, id) => `/calc/${resource}/${encodeURIComponent(id)}`;
+const Address = ({ r, apn }) => {
+  const resource = useResourceContext();
+  return (
+    <Box sx={{ minWidth: { xs: 0, md: 200 } }}>
+      <Typography component={Link} to={calcPath(resource, r.id)} onClick={e => e.stopPropagation()} variant="body2" fontWeight={600}
+        sx={{ display: 'inline-block', py: 0.25, color: C.brand, textDecoration: 'underline', textDecorationColor: 'rgba(11,92,255,.35)', textUnderlineOffset: 3 }}>
+        {r.street || (apn ? r.apn : r.address)}</Typography>
+      <Typography variant="caption" color={C.sub} sx={{ display: 'block' }}>{[r.city, r.zip].filter(Boolean).join(' ') || (apn && `APN ${r.apn}`)}{r.miles != null && ` · ${r.miles} mi`}</Typography>
+    </Box>
+  );
+};
 
 /* ---------- lists ---------- */
 const propFilters = [
@@ -64,7 +74,7 @@ const MobileCards = ({ render }) => {
     <Stack spacing={1.5} sx={{ p: 1.5, bgcolor: C.bg }}>
       {data.map(r => (
         <Card key={r.id}>
-          <CardActionArea onClick={() => navigate(createPath({ resource, id: r.id, type: 'show' }))} sx={{ p: 2 }}>
+          <CardActionArea component="div" onClick={() => navigate(createPath({ resource, id: r.id, type: 'show' }))} sx={{ p: 2 }}>
             {render(r)}
           </CardActionArea>
           <Box sx={{ px: 2, pb: 2 }}><CallButton r={r} full /></Box>
@@ -148,16 +158,14 @@ const LandList = ({ anyPhones }) => (
       filterDefaultValues={anyPhones ? { hasPhone: true } : {}}
       empty={<EmptyState text="No distressed land loaded yet." />}>
       <Rows mobile={r => <>
-        <Box sx={{ mb: 1 }}><Typography fontWeight={600}>{r.street || r.apn}</Typography>
-          <Typography variant="caption" color={C.sub}>{[r.city, r.zip].filter(Boolean).join(' ') || `APN ${r.apn}`}{r.miles != null && ` · ${r.miles} mi`}</Typography></Box>
+        <Box sx={{ mb: 1 }}><Address r={r} apn /></Box>
         <Chip size="small" label={`Taxes unpaid since ${r.taxDefaultYear}${r.powerToSell ? ' · county can sell' : ''}`} sx={{ mb: 1, ...(r.powerToSell ? { color: C.red, bgcolor: C.redSoft } : { color: C.amber, bgcolor: C.amberSoft }) }} />
         <Line label="Lot">{r.lotSqft ? `${r.lotSqft.toLocaleString()} sq ft` : '—'}</Line>
         <Line label="Land value">{usd(r.landValue)}</Line>
         <Line label="Owner">{r.owner || '—'}</Line>
       </>} desktop={
       <Datagrid rowClick="show" bulkActionButtons={false}>
-        <FunctionField label="Parcel" sortBy="street" render={r => <Box sx={{ minWidth: 200 }}><Typography variant="body2" fontWeight={600}>{r.street || r.apn}</Typography>
-          <Typography variant="caption" color={C.sub}>{[r.city, r.zip].filter(Boolean).join(' ') || `APN ${r.apn}`}{r.miles != null && ` · ${r.miles} mi`}</Typography></Box>} />
+        <FunctionField label="Parcel" sortBy="street" render={r => <Address r={r} apn />} />
         <FunctionField label="Distress" sortBy="taxDefaultYear" render={r => <Stack spacing={0.5} sx={{ alignItems: 'flex-start' }}>
           <Chip size="small" label={`Taxes unpaid since ${r.taxDefaultYear}`} sx={r.powerToSell ? { color: C.red, bgcolor: C.redSoft } : { color: C.amber, bgcolor: C.amberSoft }} />
           {r.powerToSell && <Typography variant="caption" color={C.red}>5+ years: county can sell it</Typography>}</Stack>} />
@@ -180,15 +188,17 @@ const Field = ({ label, children }) => (
     <Typography variant="body2" fontWeight={550} component="div">{children ?? '—'}</Typography></Box>
 );
 const Detail = () => {
-  const r = useRecordContext(); if (!r) return null;
+  const r = useRecordContext(); const resource = useResourceContext(); if (!r) return null;
   const fc = r.type === 'Foreclosure';
   return (
     <Grid container spacing={{ xs: 2, md: 3 }} sx={{ mt: 0 }}>
       <Grid size={{ xs: 12, md: 8 }} sx={{ order: { xs: 2, md: 1 } }}>
         <Card><CardContent sx={{ p: { xs: 2, sm: 3 } }}>
           <Stack direction="row" spacing={1} useFlexGap sx={{ mb: 1, flexWrap: 'wrap' }}><TypeChip type={r.type} />{fc && <SaleChip days={r.daysToSale} status={r.status} />}</Stack>
-          <Typography variant="h5" sx={{ wordBreak: 'break-word' }}>{r.street || r.address}</Typography>
+          <Typography variant="h5" component={Link} to={calcPath(resource, r.id)}
+            sx={{ display: 'block', wordBreak: 'break-word', color: 'inherit', textDecoration: 'underline', textDecorationColor: C.line, textUnderlineOffset: 5 }}>{r.street || r.address || r.apn}</Typography>
           <Typography color={C.sub}>{[r.city, 'CA', r.zip].filter(Boolean).join(' ')}{r.miles != null && ` · ${r.miles} miles from Downey`}</Typography>
+          <Button component={Link} to={calcPath(resource, r.id)} variant="outlined" sx={{ mt: 1.5, py: 1 }}>Fix and flip calculator</Button>
           <Divider sx={{ my: 2 }} />
           <Grid container columnSpacing={3}>
             {fc && <><Grid size={{ xs: 12 }}><Field label="Status">{r.status}</Field></Grid>
@@ -199,6 +209,7 @@ const Detail = () => {
             {r.lotSqft && <Grid size={{ xs: 6, sm: 4 }}><Field label="Lot size">{r.lotSqft.toLocaleString()} sq ft ({r.acres} ac)</Field></Grid>}
             <Grid size={{ xs: 6, sm: 4 }}><Field label="Use">{r.use || r.type}</Field></Grid>
             <Grid size={{ xs: 6, sm: 4 }}><Field label="Units">{r.units ?? '—'}</Field></Grid>
+            <Grid size={{ xs: 6, sm: 4 }}><Field label="Beds / baths">{r.beds || r.baths ? `${r.beds ?? '—'} / ${r.baths ?? '—'}` : '—'}</Field></Grid>
             <Grid size={{ xs: 6, sm: 4 }}><Field label="Building sq ft">{r.sqft?.toLocaleString() ?? '—'}</Field></Grid>
             <Grid size={{ xs: 6, sm: 4 }}><Field label="Year built">{r.yearBuilt ?? '—'}</Field></Grid>
             <Grid size={{ xs: 6, sm: 4 }}><Field label="Land value">{usd(r.landValue)}</Field></Grid>
@@ -353,7 +364,8 @@ const UserChip = () => (
 const TABS = [['/', 'Overview', '◎'], ['/foreclosures', 'Foreclosures', '⚑'], ['/land', 'Land', '▦'], ['/properties', 'Investor', '▤']];
 const BottomTabs = () => {
   const { pathname } = useLocation(); const navigate = useNavigate();
-  const cur = TABS.findLastIndex(([p]) => p === '/' ? pathname === '/' : pathname.startsWith(p));
+  const path = pathname.replace(/^\/calc/, '');
+  const cur = TABS.findLastIndex(([p]) => p === '/' ? path === '/' : path.startsWith(p));
   return (
     <Paper square sx={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 1200, borderTop: `1px solid ${C.line}`, pb: 'env(safe-area-inset-bottom)' }}>
       <BottomNavigation showLabels value={cur} onChange={(_, i) => navigate(TABS[i][0])} sx={{ height: 64 }}>
@@ -390,6 +402,7 @@ export default function App() {
       <Resource name="foreclosures" options={{ label: 'Foreclosures' }} list={() => <ForeclosureList anyPhones={anyF} />} show={RecordShow} />
       <Resource name="land" options={{ label: 'Distressed land' }} list={() => <LandList anyPhones={anyL} />} show={RecordShow} />
       <Resource name="properties" options={{ label: PROP_LABEL }} list={() => <PropertyList anyPhones={false} />} show={RecordShow} />
+      <CustomRoutes><Route path="/calc/:resource/:id" element={<Calculator />} /></CustomRoutes>
     </Admin>
   );
 }

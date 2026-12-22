@@ -36,3 +36,9 @@ Notes
 - DROP: plain vacant land with taxes paid.
 
 **Phone numbers** (Tracerfy, owner fallback): 1) upcoming auctions soonest first, 2) postponed auctions, 3) land 5+ years tax-defaulted. Never investor parcels, sold, or non-home uses. Business contacts (trustee, listing agent) come first when available.
+
+
+## More docs
+- `CLAUDE.md`: project context, deploy rules and how to test, for Claude sessions and developers.
+- `docs/calculator.md`: the fix and flip calculator and its formulas.
+- `docs/data-and-roadmap.md`: data sources, beds/baths and sold comps findings, and the nightly-fetch plan.
