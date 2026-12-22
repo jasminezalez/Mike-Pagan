@@ -33,9 +33,17 @@ const CallButton = ({ r, full }) => r.phone
   ? <Button size={full ? 'large' : 'small'} variant={full ? 'contained' : 'outlined'} fullWidth={full} href={`tel:${r.phone}`} onClick={e => e.stopPropagation()}
       sx={{ whiteSpace: 'nowrap', minWidth: 0, ...(full && { py: 1.25, fontSize: 16 }) }}>Call {fmtPhone(r.phone)}</Button>
   : <Typography variant="body2" color={C.mute}>No number yet</Typography>;
-const Address = ({ r }) => (
-  <Box sx={{ minWidth: { xs: 0, md: 200 } }}><Typography variant="body2" fontWeight={600}>{r.street || r.address}</Typography>
-    <Typography variant="caption" color={C.sub}>{[r.city, r.zip].filter(Boolean).join(' ')}{r.miles != null && ` · ${r.miles} mi`}</Typography></Box>
+/* Tapping an address opens a Google search for it in a new tab. */
+const googleUrl = r => `https://www.google.com/search?q=${encodeURIComponent([r.street, r.city, 'CA', r.zip].filter(Boolean).join(' '))}`;
+const AddressLink = ({ r, children, sx }) => r.street
+  ? <Typography component="a" href={googleUrl(r)} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}
+      sx={{ color: C.brand, textDecoration: 'underline', textDecorationColor: 'rgba(11,92,255,.35)', textUnderlineOffset: 3, ...sx }}>{children}</Typography>
+  : <Typography component="span" sx={sx}>{children}</Typography>;
+const Address = ({ r, apn }) => (
+  <Box sx={{ minWidth: { xs: 0, md: 200 } }}>
+    <AddressLink r={r} sx={{ display: 'inline-block', py: 0.25, fontSize: 'inherit', fontWeight: 600 }}>
+      <Typography variant="body2" component="span" fontWeight={600}>{r.street || (apn ? r.apn : r.address)}</Typography></AddressLink>
+    <Typography variant="caption" color={C.sub} sx={{ display: 'block' }}>{[r.city, r.zip].filter(Boolean).join(' ') || (apn && `APN ${r.apn}`)}{r.miles != null && ` · ${r.miles} mi`}</Typography></Box>
 );
 
 /* ---------- lists ---------- */
@@ -64,7 +72,7 @@ const MobileCards = ({ render }) => {
     <Stack spacing={1.5} sx={{ p: 1.5, bgcolor: C.bg }}>
       {data.map(r => (
         <Card key={r.id}>
-          <CardActionArea onClick={() => navigate(createPath({ resource, id: r.id, type: 'show' }))} sx={{ p: 2 }}>
+          <CardActionArea component="div" onClick={() => navigate(createPath({ resource, id: r.id, type: 'show' }))} sx={{ p: 2 }}>
             {render(r)}
           </CardActionArea>
           <Box sx={{ px: 2, pb: 2 }}><CallButton r={r} full /></Box>
@@ -148,16 +156,14 @@ const LandList = ({ anyPhones }) => (
       filterDefaultValues={anyPhones ? { hasPhone: true } : {}}
       empty={<EmptyState text="No distressed land loaded yet." />}>
       <Rows mobile={r => <>
-        <Box sx={{ mb: 1 }}><Typography fontWeight={600}>{r.street || r.apn}</Typography>
-          <Typography variant="caption" color={C.sub}>{[r.city, r.zip].filter(Boolean).join(' ') || `APN ${r.apn}`}{r.miles != null && ` · ${r.miles} mi`}</Typography></Box>
+        <Box sx={{ mb: 1 }}><Address r={r} apn /></Box>
         <Chip size="small" label={`Taxes unpaid since ${r.taxDefaultYear}${r.powerToSell ? ' · county can sell' : ''}`} sx={{ mb: 1, ...(r.powerToSell ? { color: C.red, bgcolor: C.redSoft } : { color: C.amber, bgcolor: C.amberSoft }) }} />
         <Line label="Lot">{r.lotSqft ? `${r.lotSqft.toLocaleString()} sq ft` : '—'}</Line>
         <Line label="Land value">{usd(r.landValue)}</Line>
         <Line label="Owner">{r.owner || '—'}</Line>
       </>} desktop={
       <Datagrid rowClick="show" bulkActionButtons={false}>
-        <FunctionField label="Parcel" sortBy="street" render={r => <Box sx={{ minWidth: 200 }}><Typography variant="body2" fontWeight={600}>{r.street || r.apn}</Typography>
-          <Typography variant="caption" color={C.sub}>{[r.city, r.zip].filter(Boolean).join(' ') || `APN ${r.apn}`}{r.miles != null && ` · ${r.miles} mi`}</Typography></Box>} />
+        <FunctionField label="Parcel" sortBy="street" render={r => <Address r={r} apn />} />
         <FunctionField label="Distress" sortBy="taxDefaultYear" render={r => <Stack spacing={0.5} sx={{ alignItems: 'flex-start' }}>
           <Chip size="small" label={`Taxes unpaid since ${r.taxDefaultYear}`} sx={r.powerToSell ? { color: C.red, bgcolor: C.redSoft } : { color: C.amber, bgcolor: C.amberSoft }} />
           {r.powerToSell && <Typography variant="caption" color={C.red}>5+ years: county can sell it</Typography>}</Stack>} />
@@ -187,7 +193,7 @@ const Detail = () => {
       <Grid size={{ xs: 12, md: 8 }} sx={{ order: { xs: 2, md: 1 } }}>
         <Card><CardContent sx={{ p: { xs: 2, sm: 3 } }}>
           <Stack direction="row" spacing={1} useFlexGap sx={{ mb: 1, flexWrap: 'wrap' }}><TypeChip type={r.type} />{fc && <SaleChip days={r.daysToSale} status={r.status} />}</Stack>
-          <Typography variant="h5" sx={{ wordBreak: 'break-word' }}>{r.street || r.address}</Typography>
+          <Typography variant="h5" sx={{ wordBreak: 'break-word' }}><AddressLink r={r} sx={{ font: 'inherit', color: 'inherit' }}>{r.street || r.address}</AddressLink></Typography>
           <Typography color={C.sub}>{[r.city, 'CA', r.zip].filter(Boolean).join(' ')}{r.miles != null && ` · ${r.miles} miles from Downey`}</Typography>
           <Divider sx={{ my: 2 }} />
           <Grid container columnSpacing={3}>
